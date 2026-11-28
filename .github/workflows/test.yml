@@ -46,6 +46,7 @@ jobs:
           - "--no-default-features --features aamp,byml,sarc,yaz0"   # core readers
           - "--no-default-features --features alloc,aamp,byml,yaz0"  # alloc tier
           - "--no-default-features --features alloc,sarc"            # alloc sarc
+          - "--no-default-features --features alloc,sarc,yaz0"       # alloc sarc with decompression
           - "--no-default-features --features std,aamp,byml,sarc"    # std without yaz0
     steps:
     - uses: actions/checkout@v4
@@ -70,6 +71,7 @@ jobs:
           - "--no-default-features --features aamp,byml,sarc,yaz0"   # core readers
           - "--no-default-features --features alloc,aamp,byml,yaz0"  # alloc tier
           - "--no-default-features --features alloc,sarc"            # alloc sarc
+          - "--no-default-features --features alloc,sarc,yaz0"       # alloc sarc with decompression
     steps:
     - uses: actions/checkout@v4
     - name: Install Rust 1.88 with embedded target

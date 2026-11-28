@@ -39,7 +39,8 @@ The `yaml` feature requires `std`. Serde support is available using the
 `with-serde` feature, which only requires `alloc`.
 
 When `std` **and** `yaz0` are enabled, all parsers automatically decompress if given
-compressed Yaz0 data.
+compressed Yaz0 data. SARC also supports automatic decompression with `alloc` and `yaz0`,
+without `std`.
 
 ## Migrating from roead 1.x
 

@@ -3,10 +3,10 @@
 //! The reader works in `no_std` with no `alloc`: it parses borrowed bytes in
 //! place and validates the complete archive structure eagerly at
 //! construction, so iteration and indexed access cannot fail on malformed
-//! input afterwards. Under `std` + `yaz0`, [`Sarc::new`] additionally
+//! input afterwards. Under `alloc` + `yaz0`, [`Sarc::new`] additionally
 //! auto-decompresses Yaz0-compressed input into an owned buffer.
 
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 use alloc::borrow::Cow;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -52,16 +52,15 @@ const SARC_VERSION: u16 = 0x0100;
 /// The source of the bytes a [`Sarc`] parses.
 ///
 /// [`Source::Borrowed`] is used in every configuration. [`Source::Owned`] is
-/// only produced by the `std` + `yaz0` automatic-decompression path in
-/// [`Sarc::new`]; it is `std`-only. In `no_std` (with or without `alloc`),
-/// callers decompress with [`crate::yaz0::decompress_into`] themselves and
-/// hand in a borrowed slice. This avoids self-referential storage: the slice
-/// either borrows the caller's buffer or owns its buffer, never both.
+/// available with `alloc`, for owned input and the `alloc` + `yaz0`
+/// automatic-decompression path in [`Sarc::new`]. Without `alloc`, callers
+/// decompress with [`crate::yaz0::decompress_into`] themselves and hand in a
+/// borrowed slice. This avoids self-referential storage: the slice either
+/// borrows the caller's buffer or owns its buffer, never both.
 #[derive(Clone)]
-#[allow(dead_code)] // `Owned` is unused in `no_std` configurations
 pub(crate) enum Source<'a> {
     Borrowed(&'a [u8]),
-    #[cfg(feature = "std")]
+    #[cfg(feature = "alloc")]
     Owned(Vec<u8>),
 }
 
@@ -70,7 +69,7 @@ impl<'a> Source<'a> {
     pub(crate) fn as_slice(&self) -> &[u8] {
         match self {
             Source::Borrowed(bytes) => bytes,
-            #[cfg(feature = "std")]
+            #[cfg(feature = "alloc")]
             Source::Owned(vec) => vec.as_slice(),
         }
     }
@@ -89,14 +88,14 @@ impl<'a> From<&'a Vec<u8>> for Source<'a> {
     }
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 impl<'a> From<Vec<u8>> for Source<'a> {
     fn from(value: Vec<u8>) -> Self {
         Source::Owned(value)
     }
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 impl<'a> From<Cow<'a, [u8]>> for Source<'a> {
     fn from(value: Cow<'a, [u8]>) -> Self {
         match value {
@@ -114,22 +113,22 @@ fn read_u32_at(data: &[u8], offset: usize, endian: Endian) -> u32 {
     read_u32(data, offset, endian).expect("SARC bounds were validated at construction")
 }
 
-/// Under `std` + `yaz0`, auto-decompresses Yaz0 input into an owned buffer.
-#[cfg(all(feature = "std", feature = "yaz0"))]
+/// Under `alloc` + `yaz0`, auto-decompresses Yaz0 input into an owned buffer.
+#[cfg(all(feature = "alloc", feature = "yaz0"))]
 fn maybe_decompress_yaz0<'a>(source: Source<'a>) -> Result<Source<'a>> {
     let bytes = source.as_slice();
     if !bytes.starts_with(b"Yaz0") {
         return Ok(source);
     }
     let size = crate::yaz0::decompressed_size(bytes)?;
-    let mut buffer = vec![0u8; size];
+    let mut buffer = alloc::vec![0u8; size];
     crate::yaz0::decompress_into(bytes, &mut buffer)?;
     Ok(Source::Owned(buffer))
 }
 
-/// Under configurations without `std` + `yaz0` (i.e. `no_std` or `std`
-/// without `yaz0`), callers decompress Yaz0 input themselves before parsing.
-#[cfg(not(all(feature = "std", feature = "yaz0")))]
+/// Under configurations without `alloc` + `yaz0`, callers decompress Yaz0
+/// input themselves before parsing.
+#[cfg(not(all(feature = "alloc", feature = "yaz0")))]
 fn maybe_decompress_yaz0<'a>(source: Source<'a>) -> Result<Source<'a>> {
     if source.as_slice().starts_with(b"Yaz0") {
         return Err(Error::InvalidData(
@@ -186,7 +185,6 @@ pub struct File<'a> {
     /// File data (as a slice).
     pub data: &'a [u8],
     index: usize,
-    sarc: &'a Sarc<'a>,
 }
 
 impl<'a> File<'a> {
@@ -342,12 +340,12 @@ impl<'a, S: core::borrow::Borrow<str>> core::ops::Index<S> for Sarc<'a> {
 impl<'a> Sarc<'a> {
     /// Parses a SARC archive from binary data.
     ///
-    /// **Note**: If and only if the `std` and `yaz0` features are enabled,
-    /// this function automatically decompresses the SARC when the input begins
-    /// with the Yaz0 magic, retaining the decompressed bytes in an owned
-    /// buffer. Under configurations without `std` + `yaz0` (i.e. `no_std` or
-    /// `std` without `yaz0`), Yaz0 input is rejected: callers decompress with
-    /// [`crate::yaz0::decompress_into`] first and parse the resulting buffer.
+    /// With `alloc`, the input may be an owned `Vec<u8>` or `Cow`, as well as
+    /// a borrowed slice. If `yaz0` is also enabled, input beginning with
+    /// the Yaz0 magic is automatically decompressed into an owned buffer.
+    /// Without `alloc` + `yaz0`, Yaz0 input is rejected: callers decompress
+    /// with [`crate::yaz0::decompress_into`] first and parse the resulting
+    /// buffer.
     #[allow(private_bounds)] // `Source` is an internal abstraction; `Into<Source>` preserves constructor ergonomics
     pub fn new<T: Into<Source<'a>>>(data: T) -> crate::Result<Sarc<'a>> {
         let source = maybe_decompress_yaz0(data.into())?;
@@ -681,7 +679,6 @@ impl<'a> Sarc<'a> {
             name,
             data: file_data,
             index,
-            sarc: self,
         })
     }
 

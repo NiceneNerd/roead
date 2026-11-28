@@ -1,4 +1,4 @@
-//! Compile-time consumer of roead's owned BYML API without `std`.
+//! Compile-time consumer of roead's owned BYML and SARC APIs without `std`.
 
 #![no_std]
 
@@ -24,4 +24,15 @@ pub fn owned_byml_macros() -> roead::byml::Byml {
         .unwrap_or(0);
     assert_eq!(answer_len, 2);
     document
+}
+
+/// Parse an owned SARC without `std`; `alloc + yaz0` also enables automatic
+/// decompression for compressed input.
+pub fn owned_sarc(data: alloc::vec::Vec<u8>) -> roead::Result<roead::sarc::Sarc<'static>> {
+    roead::sarc::Sarc::new(data)
+}
+
+/// Parse either borrowed or owned SARC storage through `Cow`.
+pub fn cow_sarc(data: alloc::borrow::Cow<'_, [u8]>) -> roead::Result<roead::sarc::Sarc<'_>> {
+    roead::sarc::Sarc::new(data)
 }

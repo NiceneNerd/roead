@@ -202,6 +202,39 @@ fn owned_borrowed_constructor_equivalence() {
 }
 
 #[test]
+fn owned_and_cow_inputs_keep_archive_alive() {
+    use std::borrow::Cow;
+
+    let archive = build_sarc(Endian::Little, 0x65, &[("file.bin", b"payload")]);
+    let owned = Sarc::new(archive.clone()).unwrap();
+    let cow_owned = Sarc::new(Cow::Owned(archive.clone())).unwrap();
+    {
+        let cow_borrowed = Sarc::new(Cow::Borrowed(archive.as_slice())).unwrap();
+        assert_eq!(
+            cow_borrowed.get_data("file.bin"),
+            Some(b"payload".as_slice())
+        );
+    }
+    drop(archive);
+
+    for sarc in [&owned, &cow_owned] {
+        assert_eq!(sarc.get_data("file.bin"), Some(b"payload".as_slice()));
+    }
+}
+
+#[test]
+fn file_equality_ignores_backing_archive() {
+    let little = Sarc::new(build_sarc(Endian::Little, 0x65, &[(
+        "file.bin", b"payload",
+    )]))
+    .unwrap();
+    let big = Sarc::new(build_sarc(Endian::Big, 0x65, &[("file.bin", b"payload")])).unwrap();
+
+    assert_ne!(little, big);
+    assert_eq!(little.file_at(0).unwrap(), big.file_at(0).unwrap());
+}
+
+#[test]
 fn empty_archive() {
     let archive = build_sarc(Endian::Big, 0x65, &[]);
     let sarc = Sarc::new(&archive).unwrap();
@@ -293,7 +326,7 @@ fn writer_roundtrip_is_byte_identical() {
 
 #[cfg(feature = "yaz0")]
 #[test]
-fn auto_decompression_under_std_yaz0() {
+fn auto_decompression_with_alloc_yaz0() {
     if !corpus_available(DUNGEON) {
         return;
     }

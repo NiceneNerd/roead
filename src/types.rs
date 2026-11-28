@@ -392,6 +392,7 @@ impl core::hash::Hash for Color {
 /// Curve (`sead::hostio::curve*`)
 #[cfg_attr(feature = "with-serde", derive(Serialize, Deserialize))]
 #[derive(Debug, Default, Clone, Copy)]
+#[repr(C)]
 #[cfg_attr(feature = "binrw", binrw::binrw)]
 pub struct Curve {
     pub a: u32,
@@ -426,6 +427,15 @@ impl core::hash::Hash for Curve {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn curve_has_c_layout() {
+        assert_eq!(core::mem::size_of::<Curve>(), 128);
+        assert_eq!(core::mem::align_of::<Curve>(), 4);
+        assert_eq!(core::mem::offset_of!(Curve, a), 0);
+        assert_eq!(core::mem::offset_of!(Curve, b), 4);
+        assert_eq!(core::mem::offset_of!(Curve, floats), 8);
+    }
 
     #[test]
     fn fixed_safe_string_from_full_str() {

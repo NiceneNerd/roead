@@ -6,7 +6,7 @@
 //!
 //! The reader is zero-copy and works in `no_std`. It validates the archive at
 //! construction, so iteration and indexed access cannot fail on malformed input.
-//! Under `std` + `yaz0`, [`Sarc::new`] decompresses Yaz0-compressed input
+//! Under `alloc` + `yaz0`, [`Sarc::new`] decompresses Yaz0-compressed input
 //! automatically; without that, callers decompress with
 //! [`crate::yaz0::decompress_into`] first.
 //!

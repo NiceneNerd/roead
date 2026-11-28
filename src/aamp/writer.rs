@@ -95,9 +95,36 @@ where
     Ok(())
 }
 
+/// Data-shape groups for parameter-data deduplication. Parameters may share
+/// a data-section entry only when their on-disk shapes are compatible. In
+/// particular, buffers have a count prefix before `data_offset`, while inline
+/// values do not.
+#[inline]
+fn shape_group(param: &Parameter) -> u8 {
+    match param {
+        Parameter::Bool(_) | Parameter::I32(_) | Parameter::U32(_) | Parameter::F32(_) => 0,
+        Parameter::Vec2(_) => 1,
+        Parameter::Vec3(_) => 2,
+        Parameter::Vec4(_) | Parameter::Color(_) | Parameter::Quat(_) => 3,
+        Parameter::Curve1(_)
+        | Parameter::Curve2(_)
+        | Parameter::Curve3(_)
+        | Parameter::Curve4(_) => 4,
+        Parameter::BufferInt(_)
+        | Parameter::BufferF32(_)
+        | Parameter::BufferU32(_)
+        | Parameter::BufferBinary(_) => 5,
+        Parameter::String32(_)
+        | Parameter::String64(_)
+        | Parameter::String256(_)
+        | Parameter::StringRef(_) => 6,
+    }
+}
+
 #[inline]
 fn hash_param_data(param: &Parameter) -> u64 {
     let mut hasher = rustc_hash::FxHasher::default();
+    core::hash::Hash::hash(&shape_group(param), &mut hasher);
     core::hash::Hash::hash(param, &mut hasher);
     hasher.finish()
 }

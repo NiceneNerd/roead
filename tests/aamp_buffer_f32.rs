@@ -38,6 +38,54 @@ fn build_pio() -> ParameterIO {
     )
 }
 
+#[test]
+fn parameter_data_dedup_respects_data_shape() {
+    use roead::{
+        aamp::borrow::{ParameterIO as BorrowedParameterIO, ParameterListing},
+        types::Vector3f,
+    };
+
+    let pio = ParameterIO::new().with_object(
+        "Obj",
+        params!(
+            "Buf3" => Parameter::BufferF32(vec![1.0, 2.0, 3.0]),
+            "Vec3" => Parameter::Vec3(Vector3f { x: 1.0, y: 2.0, z: 3.0 }),
+            "F32" => Parameter::F32(1.0),
+            "Buf1" => Parameter::BufferF32(vec![1.0]),
+        ),
+    );
+    let bytes = pio.to_binary();
+    let borrowed = BorrowedParameterIO::from_binary(&bytes).unwrap();
+    let object = borrowed.object("Obj").unwrap();
+
+    assert_eq!(
+        object
+            .get("Buf3")
+            .unwrap()
+            .as_buffer_f32()
+            .unwrap()
+            .iter()
+            .collect::<Vec<_>>(),
+        vec![1.0, 2.0, 3.0]
+    );
+    assert_eq!(object.get("Vec3").unwrap().as_vec3().unwrap(), Vector3f {
+        x: 1.0,
+        y: 2.0,
+        z: 3.0,
+    });
+    assert_eq!(object.get("F32").unwrap().as_f32().unwrap(), 1.0);
+    assert_eq!(
+        object
+            .get("Buf1")
+            .unwrap()
+            .as_buffer_f32()
+            .unwrap()
+            .iter()
+            .collect::<Vec<_>>(),
+        vec![1.0]
+    );
+}
+
 fn read_u16_le(bytes: &[u8], off: usize) -> u16 {
     u16::from_le_bytes(bytes[off..off + 2].try_into().unwrap())
 }

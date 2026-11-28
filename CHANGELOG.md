@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added `no_std`-compatible borrowed AAMP, BYML, and SARC readers with zero-copy
   views.
+- SARC accepts owned `Vec<u8>` and `Cow<[u8]>` input with `alloc`, including
+  automatic Yaz0 decompression with `alloc + yaz0` and no `std` dependency.
 
 ### Changed
 
@@ -43,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Made `FixedSafeString` operations preserve UTF-8 safely.
 - Fixed SARC alignment requirements being overwritten by the default
   requirements every time an archive is written.
+- Prevented AAMP parameter-data deduplication from mixing buffers and inline
+  values with incompatible on-disk shapes.
+- Guaranteed the 128-byte C layout of `Curve` values.
+- SARC file equality now compares only the file entry, not its entire backing
+  archive.
 
 ## [1.0.0] - 2024-08-17
 
