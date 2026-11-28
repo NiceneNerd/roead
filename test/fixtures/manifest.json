@@ -1,5 +1,5 @@
 {
-  "roead_compatibility_fixtures": "step 1 golden fixtures for parse/serialize behavior",
+  "roead_compatibility_fixtures": "golden fixtures for parse/serialize behavior",
   "note": "Regenerate with UPDATE_FIXTURES=1. Byte-for-byte authority is the committed .expected files.",
   "entries": [
     {
@@ -15,7 +15,6 @@
         {"path": "test/fixtures/aamp/d_frequentuse.baglblm.bin.expected", "kind": "bin", "size": 500, "sha256": "fe31951c746a23cec4e1b14f28cb4b86fb2489156a2c8ed8cafdf30371a41658"}
       ]
     }
-
 ,
     {
       "source": "test/aamp/actor_auto_capture.baglfila",
@@ -30,7 +29,6 @@
         {"path": "test/fixtures/aamp/actor_auto_capture.baglfila.bin.expected", "kind": "bin", "size": 236, "sha256": "5963988d535658f8d743276e3fad5679dec9efa6dd58b4f78e8118a19e568ced"}
       ]
     }
-
 ,
     {
       "source": "test/aamp/Enemy_Lizalfos_Electric.bchemical",
@@ -45,7 +43,6 @@
         {"path": "test/fixtures/aamp/Enemy_Lizalfos_Electric.bchemical.bin.expected", "kind": "bin", "size": 247, "sha256": "0ade18ef50998e857ead91cdc8d6acd4b25ff5218461b9a22d3fb70ddf505d78"}
       ]
     }
-
 ,
     {
       "source": "test/aamp/common.bagllmap",
@@ -56,11 +53,10 @@
       "parse_requires": null,
       "summary": {"param_types":{"Bool":112,"Curve1":32,"F32":176,"Int":72,"String32":257},"pio_version":2},
       "artifacts": [
-        {"path": "test/fixtures/aamp/common.bagllmap.yml.expected", "kind": "yml", "size": 28216, "sha256": "4f7fe51d7df5111c141d33acca1dcb54e0758ca266ac8c18831c81804c99c986"},
+        {"path": "test/fixtures/aamp/common.bagllmap.yml.expected", "kind": "yml", "size": 28214, "sha256": "3d8aaefaa3d459b64773f61300a0e0649427f30f53355651650da08e3f76704a"},
         {"path": "test/fixtures/aamp/common.bagllmap.bin.expected", "kind": "bin", "size": 8038, "sha256": "1267864ec7831bcd2a91c5f7754ac84bd01fad216b193c79da0795a48c8727a2"}
       ]
     }
-
 ,
     {
       "source": "test/aamp/EngineRom_Horse_Link.bphysics",
@@ -75,7 +71,6 @@
         {"path": "test/fixtures/aamp/EngineRom_Horse_Link.bphysics.bin.expected", "kind": "bin", "size": 2654, "sha256": "cfc42400aeb92f828a4b4b8aa1adc643b4916322dddee6308e2a64b42d8c9a56"}
       ]
     }
-
 ,
     {
       "source": "test/aamp/AIProgram/ShelterFromRainTag.baiprog",
@@ -90,7 +85,6 @@
         {"path": "test/fixtures/aamp/ShelterFromRainTag.baiprog.bin.expected", "kind": "bin", "size": 271, "sha256": "b4c9573a176c80fcc1f836a6dfeb135b3304ce0a1ae7e408a3f4aea870f46ffb"}
       ]
     }
-
 ,
     {
       "source": "test/aamp/Demo000_2.bdemo",
@@ -105,7 +99,6 @@
         {"path": "test/fixtures/aamp/Demo000_2.bdemo.bin.expected", "kind": "bin", "size": 912, "sha256": "0326d904464cb6add01271a43985e21ab2bd0777bfef52a897130ab9df3778c4"}
       ]
     }
-
 ,
     {
       "source": "test/byml/A-1_Dynamic.byml",
@@ -260,6 +253,52 @@
       "snapshot": false,
       "parse_requires": "yaz0",
       "summary": {"endian":"unknown","summary":{"entry_count":2,"root_kind":"Map"},"version":12410},
+      "artifacts": []
+    }
+,
+    {
+      "source": "test/sarc/ActorObserverByActorTagTag.sarc",
+      "format": "sarc",
+      "source_size": 1828,
+      "source_sha256": "f5b8942a98ad1d527d55b744ccc0c45b8e1c107e620f0d2801f97cb92447ffd6",
+      "snapshot": true,
+      "parse_requires": null,
+      "summary": {"endian":"little","entry_count":3},
+      "artifacts": [
+        {"path": "test/fixtures/sarc/ActorObserverByActorTagTag.sarc.bin.expected", "kind": "bin", "size": 1828, "sha256": "f5b8942a98ad1d527d55b744ccc0c45b8e1c107e620f0d2801f97cb92447ffd6"}
+      ]
+    }
+,
+    {
+      "source": "test/sarc/A-1.00.sarc",
+      "format": "sarc",
+      "source_size": 391984,
+      "source_sha256": "d8d7de5316f9129ec3a576b9f99316d77a24b3a48f5d2ad7d97b2a824ea9aad2",
+      "snapshot": false,
+      "parse_requires": null,
+      "summary": {"endian":"little","entry_count":14},
+      "artifacts": []
+    }
+,
+    {
+      "source": "test/sarc/test.sarc",
+      "format": "sarc",
+      "source_size": 2441256,
+      "source_sha256": "dd8c1a648d2e710b38078464d853e4c5fae85402744e8fa77d747016ac047f45",
+      "snapshot": false,
+      "parse_requires": null,
+      "summary": {"endian":"big","entry_count":6},
+      "artifacts": []
+    }
+,
+    {
+      "source": "test/sarc/Dungeon119.pack",
+      "format": "sarc",
+      "source_size": 4609377,
+      "source_sha256": "70c9997f4f2369cdcdacb7ee901a04528cd5a61ef60b1f783af8a7da57713de9",
+      "snapshot": false,
+      "parse_requires": null,
+      "summary": {"endian":"big","entry_count":10},
       "artifacts": []
     }
   ]

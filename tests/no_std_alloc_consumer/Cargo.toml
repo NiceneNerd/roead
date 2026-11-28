@@ -1,0 +1,13 @@
+[package]
+name = "roead-no-std-alloc-consumer"
+description = "Standalone no_std + alloc consumer of roead's owned BYML API"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+roead = { path = "../../", default-features = false, features = ["alloc", "byml"] }

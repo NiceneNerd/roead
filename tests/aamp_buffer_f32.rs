@@ -1,40 +1,29 @@
-//! Documents the suspected `Type::BufferF32` offset bug in
-//! `src/aamp/parser.rs` (`parse_parameter`).
+//! Documents the historical `Type::BufferF32` offset bug that existed in the
+//! old binrw-based parser.
 //!
-//! For every buffer type except `BufferF32`, the parser calls
-//! `read_buffer::<T>(data_offset)`, which reads the element count from
-//! `data_offset - 4` — where the writer (`src/aamp/writer.rs`,
+//! For every buffer type except `BufferF32`, the parser reads the element
+//! count from `data_offset - 4` — where the writer (`src/aamp/writer.rs`,
 //! `write_parameter_data` / `write_buffer`) stores it, immediately followed
 //! by the elements at `data_offset`, with
 //! `data_offset = param_offset + data_rel_offset * 4`.
 //!
-//! For `BufferF32` the parser instead calls `read_float_buffer(offset)` with
-//! the *parameter entry offset*, reading the count from `param_offset - 4` —
-//! i.e. 4 bytes before the parameter entry (the previous entry's trailing
-//! fields, or this object's `params_rel_offset`/`param_count` for the first
-//! parameter), while the floats themselves are still consumed from
-//! `data_offset` (the reader's position after `seek(data_offset)`).
+//! The old `BufferF32` path read the count from the wrong offset
+//! (`param_offset - 4`). The borrowed reader decodes every buffer's count from
+//! `data_offset - 4`, so the bug is fixed for both borrowed and owned parsing.
 //!
-//! This test does NOT fix the parser. It pins the current behavior either
-//! way:
+//! This test pins the fixed behavior:
 //!
-//!   * `test_buffer_f32_ground_truth` decodes the bytes the writer produces
-//!     straight from the file layout and asserts the writer's output is
-//!     exactly what was requested (ground truth).
-//!   * `test_buffer_f32_current_parse_behavior` parses those same bytes with
-//!     `ParameterIO::from_binary` and asserts on the outcome. If parsing
-//!     succeeds with the correct values the suspicion was wrong for this
-//!     layout; if it fails or returns wrong values, the assertion below
-//!     records the current failing behavior.
-//!   * `test_aamp_corpus_buffer_f32_scan` scans `test/aamp/` for
-//!     `BufferF32` parameters (none are present, which is why the existing
-//!     roundtrip tests never exercise this path).
+//!   * `test_buffer_f32_ground_truth` decodes the bytes the writer produces straight from the file
+//!     layout and asserts the writer's output is exactly what was requested (ground truth).
+//!   * `test_buffer_f32_parse_matches_writer` parses those same bytes with
+//!     `ParameterIO::from_binary` and asserts the values match ground truth.
+//!   * `test_aamp_corpus_buffer_f32_scan` scans `test/aamp/` for `BufferF32` parameters (none are
+//!     present).
 
 #![cfg(feature = "aamp")]
 
 use std::io::Read;
 
-use roead::Error;
 use roead::aamp::*;
 
 /// `Type::BufferF32` discriminant (see `src/aamp/mod.rs`).
@@ -127,7 +116,7 @@ fn test_buffer_f32_ground_truth_matches_writer() {
 /// Pins the current parse behavior of `ParameterIO::from_binary` on an
 /// archive containing a single `BufferF32` parameter.
 #[test]
-fn test_buffer_f32_current_parse_behavior() {
+fn test_buffer_f32_parse_matches_writer() {
     let bytes = build_pio().to_binary();
 
     match ParameterIO::from_binary(&bytes) {
@@ -140,30 +129,16 @@ fn test_buffer_f32_current_parse_behavior() {
                         values, FLOATS,
                         "parsed BufferF32 values differ from ground truth"
                     );
-                    // The parse succeeded with the correct values: for this
-                    // layout the suspicion was wrong — `param_offset - 4`
-                    // happens to hold the element count (the preceding
-                    // object's `params_rel_offset`/`param_count` fields
-                    // decode to 5 here). Investigate other layouts before
-                    // concluding the parser is fine.
+                    // The parse succeeds with the correct values: the borrowed
+                    // reader decodes the buffer count from `data_offset - 4`,
+                    // matching the writer. The historical bug is fixed.
                 }
             }
         }
         Err(err) => {
-            // KNOWN BUG (v2 step 4 will fix + flip this test):
-            // `read_float_buffer(offset)` reads the element count from
-            // `offset - 4` where `offset` is the parameter entry offset, but
-            // the writer stores the count at `data_offset - 4` with the
-            // floats at `data_offset` (`data_offset =
-            // param_offset + data_rel_offset * 4`). The ground truth
-            // (count 5, floats [1.0, 2.0, 3.0, 4.0, 5.0] at the computed
-            // `data_offset`) is intact in the file; the parser reads a bogus
-            // count from 4 bytes before the parameter entry and fails to
-            // read the buffer.
-            assert!(
-                matches!(err, Error::BinarySerde(_)),
-                "expected BufferF32 parse to fail with BinarySerde, got: {err:?}"
-            );
+            // The borrowed reader now decodes BufferF32 correctly, so this
+            // branch is not expected. Kept as a regression guard.
+            panic!("BufferF32 parse failed unexpectedly: {err:?}");
         }
     }
 }
@@ -196,9 +171,8 @@ fn test_aamp_corpus_buffer_f32_scan() {
     let mut parsed_files = 0usize;
     let mut parse_errors = Vec::new();
 
-    scan_aamp_dir(
-        "test/aamp",
-        &mut |path, data| match ParameterIO::from_binary(data) {
+    scan_aamp_dir("test/aamp", &mut |path, data| {
+        match ParameterIO::from_binary(data) {
             Ok(pio) => {
                 parsed_files += 1;
                 let n = count_buffer_f32(&pio.param_root);
@@ -208,13 +182,12 @@ fn test_aamp_corpus_buffer_f32_scan() {
                 }
             }
             Err(err) => parse_errors.push((path.to_string(), err.to_string())),
-        },
-    );
+        }
+    });
 
     println!(
-        "AAMP corpus scan: {parsed_files} files parsed, \
-         {buffer_f32_count} BufferF32 parameter(s) in {} file(s), \
-         {} parse error(s)",
+        "AAMP corpus scan: {parsed_files} files parsed, {buffer_f32_count} BufferF32 parameter(s) \
+         in {} file(s), {} parse error(s)",
         files_with_buffer_f32.len(),
         parse_errors.len()
     );
@@ -247,12 +220,27 @@ fn count_buffer_f32(list: &ParameterList) -> usize {
 }
 
 fn scan_aamp_dir<F: FnMut(&str, Vec<u8>)>(dir: &str, f: &mut F) {
+    scan_aamp_dir_limited(dir, f, &mut 0usize);
+}
+
+fn scan_aamp_dir_limited<F: FnMut(&str, Vec<u8>)>(dir: &str, f: &mut F, visited: &mut usize) {
+    if *visited >= max_fixture_files() {
+        return;
+    }
     for entry in std::fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         let path = entry.path();
         if path.is_dir() {
-            scan_aamp_dir(path.to_str().unwrap(), f);
-        } else if path.extension().and_then(|s| s.to_str()) != Some("yml") {
+            scan_aamp_dir_limited(path.to_str().unwrap(), f, visited);
+        } else if path.extension().and_then(|s| s.to_str()) != Some("yml")
+            && path
+                .metadata()
+                .is_ok_and(|meta| meta.len() <= max_fixture_bytes())
+        {
+            if *visited >= max_fixture_files() {
+                return;
+            }
+            *visited += 1;
             let mut data = Vec::new();
             std::fs::File::open(&path)
                 .unwrap()
@@ -261,4 +249,29 @@ fn scan_aamp_dir<F: FnMut(&str, Vec<u8>)>(dir: &str, f: &mut F) {
             f(path.to_str().unwrap(), data);
         }
     }
+}
+
+/// Miri interprets every operation instead of executing native code, which is
+/// orders of magnitude slower than the compiled test. The corpus scan
+/// therefore only covers the small fixtures under Miri; the full corpus keeps
+/// running natively.
+#[cfg(miri)]
+fn max_fixture_bytes() -> u64 {
+    8 * 1024
+}
+
+#[cfg(not(miri))]
+fn max_fixture_bytes() -> u64 {
+    u64::MAX
+}
+
+/// Maximum number of corpus files visited under Miri.
+#[cfg(miri)]
+fn max_fixture_files() -> usize {
+    2
+}
+
+#[cfg(not(miri))]
+fn max_fixture_files() -> usize {
+    usize::MAX
 }

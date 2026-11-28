@@ -1,79 +1,88 @@
-use std::{
-    cell::RefCell,
-    collections::hash_map::Entry,
-    hash::Hasher,
+use alloc::vec::Vec;
+use core::{fmt::Debug, hash::Hasher, mem::take};
+
+use binrw::{
     io::{Cursor, Seek, SeekFrom, Write},
-    rc::Rc,
-    sync::Mutex,
+    prelude::*,
+};
+use hashbrown::{HashMap, hash_map::Entry};
+use rustc_hash::FxHasher;
+
+use super::{owned::*, *};
+use crate::{
+    Result,
+    util::{align, u24},
 };
 
-use binrw::prelude::*;
-use rustc_hash::FxHashMap;
-
-use super::*;
-use crate::{util::align, Result};
+type FxHashMap<K, V> = HashMap<K, V, core::hash::BuildHasherDefault<FxHasher>>;
 
 impl ParameterIO {
     /// Serialize the parameter IO to binary using the given writer.
+    ///
+    /// **Streaming I/O is `std` only.** Use [`to_binary`](Self::to_binary)
+    /// for in-memory serialization under `alloc`.
+    #[cfg(feature = "std")]
     pub fn write<W: Write + Seek>(&self, writer: W) -> Result<()> {
-        let mut ctx = WriteContext {
-            writer,
-            list_count: Default::default(),
-            object_count: Default::default(),
-            param_count: Default::default(),
-            param_queue: Default::default(),
-            string_param_queue: Default::default(),
-            offsets: Default::default(),
-            string_offsets: Default::default(),
-            buffer_offsets: Default::default(),
-        };
-        ctx.writer.seek(SeekFrom::Start(0x30))?;
-        ctx.writer.write_le(&self.data_type.as_bytes())?;
-        ctx.writer.write_le(&0u8)?;
-        ctx.align()?;
-        let pio_offset = ctx.writer.stream_position()?;
-        let root = &self.param_root;
-
-        ctx.write_lists(self)?;
-        ctx.write_objects(root)?;
-        ctx.collect_parameters(self);
-        ctx.write_parameters(root)?;
-
-        let data_section_begin = ctx.writer.stream_position()?;
-        ctx.write_data_section()?;
-
-        let string_section_begin = ctx.writer.stream_position()?;
-        ctx.write_string_section()?;
-
-        let unknown_section_begin = ctx.writer.stream_position()?;
-        ctx.align()?;
-
-        let header = ResHeader {
-            version: 2,
-            flags: 3,
-            file_size: ctx.writer.stream_position()? as u32,
-            pio_version: self.version,
-            pio_offset: (pio_offset - 0x30) as u32,
-            list_count: ctx.list_count,
-            object_count: ctx.object_count,
-            param_count: ctx.param_count,
-            data_section_size: (string_section_begin - data_section_begin) as u32,
-            string_section_size: (unknown_section_begin - string_section_begin) as u32,
-            unknown_section_size: 0,
-        };
-        ctx.writer.seek(SeekFrom::Start(0))?;
-        ctx.writer.write_le(&header)?;
-        ctx.writer.flush()?;
-        Ok(())
+        write_to(self, writer)
     }
 
     /// Serialize the parameter IO to in-memory bytes.
     pub fn to_binary(&self) -> Vec<u8> {
         let mut buf = Vec::new();
-        self.write(Cursor::new(&mut buf))
+        write_to(self, Cursor::new(&mut buf))
             .expect("Parameter IO should serialize to binary without error");
         buf
     }
+}
+
+fn write_to<W: Write + Seek>(pio: &ParameterIO, writer: W) -> Result<()> {
+    let mut ctx = WriteContext {
+        writer,
+        list_count: Default::default(),
+        object_count: Default::default(),
+        param_count: Default::default(),
+        param_queue: Default::default(),
+        string_param_queue: Default::default(),
+        offsets: Default::default(),
+        string_offsets: Default::default(),
+        buffer_offsets: Default::default(),
+    };
+    ctx.writer.seek(SeekFrom::Start(0x30))?;
+    ctx.writer.write_le(&pio.data_type.as_bytes())?;
+    ctx.writer.write_le(&0u8)?;
+    ctx.align()?;
+    let pio_offset = ctx.writer.stream_position()?;
+
+    ctx.write_lists(pio)?;
+    ctx.write_objects(&pio.param_root)?;
+    ctx.collect_parameters(pio);
+    ctx.write_parameters(&pio.param_root)?;
+    let data_section_begin = ctx.writer.stream_position()?;
+    ctx.write_data_section()?;
+
+    let string_section_begin = ctx.writer.stream_position()?;
+    ctx.write_string_section()?;
+
+    let unknown_section_begin = ctx.writer.stream_position()?;
+    ctx.align()?;
+
+    let header = ResHeader {
+        version: 2,
+        flags: 3,
+        file_size: ctx.writer.stream_position()? as u32,
+        pio_version: pio.version,
+        pio_offset: (pio_offset - 0x30) as u32,
+        list_count: ctx.list_count,
+        object_count: ctx.object_count,
+        param_count: ctx.param_count,
+        data_section_size: (string_section_begin - data_section_begin) as u32,
+        string_section_size: (unknown_section_begin - string_section_begin) as u32,
+        unknown_section_size: 0,
+    };
+    ctx.writer.seek(SeekFrom::Start(0))?;
+    ctx.writer.write_le(&header)?;
+    ctx.writer.flush()?;
+    Ok(())
 }
 
 #[inline]
@@ -89,7 +98,7 @@ where
 #[inline]
 fn hash_param_data(param: &Parameter) -> u64 {
     let mut hasher = rustc_hash::FxHasher::default();
-    std::hash::Hash::hash(param, &mut hasher);
+    core::hash::Hash::hash(param, &mut hasher);
     hasher.finish()
 }
 
@@ -107,7 +116,7 @@ struct WriteContext<'pio, W: Write + Seek> {
 
 impl<'pio, W: Write + Seek> WriteContext<'pio, W> {
     #[inline(always)]
-    fn get_offset<T: std::fmt::Debug>(&mut self, data: &T) -> u32 {
+    fn get_offset<T: Debug>(&mut self, data: &T) -> u32 {
         self.offsets[&(data as *const _ as usize)]
     }
 
@@ -188,28 +197,13 @@ impl<'pio, W: Write + Seek> WriteContext<'pio, W> {
         //   after recursively processing child lists; however every 2 lists one object from the
         //   parent list is processed.
         fn do_collect<'ctx, 'pio, W: Write + Seek>(
-            ctx: Rc<Mutex<&mut WriteContext<'pio, W>>>,
+            ctx: &'ctx mut WriteContext<'pio, W>,
             list: &'pio ParameterList,
             process_top_objects_first: bool,
         ) where
             'pio: 'ctx,
         {
             let mut obj_iter = list.objects.0.values();
-            let object = RefCell::new(obj_iter.next());
-
-            let mut process_one_object = || {
-                if let Some(obj) = object.borrow().as_ref() {
-                    for param in obj.0.values() {
-                        let mut ctx = ctx.lock().expect("Context should unlock");
-                        if param.is_string_type() {
-                            ctx.string_param_queue.push(param);
-                        } else {
-                            ctx.param_queue.push(param);
-                        }
-                    }
-                }
-                object.replace(obj_iter.next());
-            };
 
             // If the parameter IO is a Breath of the Wild AIProgram, then it appears that
             // even the parameter IO's objects are processed after child lists.
@@ -217,32 +211,54 @@ impl<'pio, W: Write + Seek> WriteContext<'pio, W> {
             let is_botw_aiprog = !list.objects.is_empty()
                 && list.objects.0.keys().next() == Some(&Name::from_str("DemoAIActionIdx"));
 
+            // Process up to 7 top-level objects for non-BotW archives
             if process_top_objects_first && !is_botw_aiprog {
-                // Again this is probably a hack but it is required for matching BoneControl
-                // documents...
-                let mut i = 0;
-                while object.borrow().is_some() && i < 7 {
-                    process_one_object();
-                    i += 1;
+                let mut count = 0;
+                while count < 7 {
+                    let Some(obj) = obj_iter.next() else { break };
+                    for param in obj.0.values() {
+                        if param.is_string_type() {
+                            ctx.string_param_queue.push(param);
+                        } else {
+                            ctx.param_queue.push(param);
+                        }
+                    }
+                    count += 1;
                 }
             }
 
             for (i, child_list) in list.lists.0.values().enumerate() {
-                if !is_botw_aiprog && i % 2 == 0 && object.borrow().is_some() {
-                    process_one_object();
+                // Every 2 lists, process one object from the parent
+                if !is_botw_aiprog && i % 2 == 0 {
+                    if let Some(obj) = obj_iter.next() {
+                        for param in obj.0.values() {
+                            if param.is_string_type() {
+                                ctx.string_param_queue.push(param);
+                            } else {
+                                ctx.param_queue.push(param);
+                            }
+                        }
+                    }
                 }
-                do_collect(ctx.clone(), child_list, false);
+                do_collect(ctx, child_list, false);
             }
 
-            while object.borrow().is_some() {
-                process_one_object();
+            // Process any remaining objects
+            for obj in obj_iter {
+                for param in obj.0.values() {
+                    if param.is_string_type() {
+                        ctx.string_param_queue.push(param);
+                    } else {
+                        ctx.param_queue.push(param);
+                    }
+                }
             }
         }
-        do_collect(Rc::new(Mutex::new(self)), &pio.param_root, true)
+        do_collect(self, &pio.param_root, true)
     }
 
     fn write_data_section(&mut self) -> BinResult<()> {
-        let queue = std::mem::take(&mut self.param_queue);
+        let queue = take(&mut self.param_queue);
         for param in queue {
             self.write_parameter_data(param)?;
         }
@@ -251,7 +267,7 @@ impl<'pio, W: Write + Seek> WriteContext<'pio, W> {
     }
 
     fn write_string_section(&mut self) -> BinResult<()> {
-        let queue = std::mem::take(&mut self.string_param_queue);
+        let queue = take(&mut self.string_param_queue);
         for param in queue {
             self.write_string(param)?;
         }
@@ -368,13 +384,13 @@ impl<'pio, W: Write + Seek> WriteContext<'pio, W> {
         self.param_count += 1;
         self.writer.write_le(&ResParameter {
             name,
-            type_: param.get_type(),
+            type_: param.get_type() as u8,
             data_rel_offset: u24(0),
         })?;
         Ok(())
     }
 
-    fn write_offset_for_parent<T: std::fmt::Debug>(
+    fn write_offset_for_parent<T: Debug>(
         &mut self,
         parent: &T,
         offset_in_parent: u32,
@@ -386,12 +402,15 @@ impl<'pio, W: Write + Seek> WriteContext<'pio, W> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
-    #[test]
-    fn binary_roundtrip() {
-        for file in jwalk::WalkDir::new("test/aamp")
+
+    /// Miri cannot run `jwalk` (its `crossbeam-epoch` dependency trips Stacked
+    /// Borrows), so fall back to a plain recursive walk when interpreting.
+    #[cfg(not(miri))]
+    fn aamp_files() -> impl Iterator<Item = std::path::PathBuf> {
+        jwalk::WalkDir::new("test/aamp")
             .into_iter()
             .filter_map(|f| {
                 f.ok().and_then(|f| {
@@ -399,7 +418,37 @@ mod tests {
                         .then(|| f.path())
                 })
             })
-        {
+    }
+
+    #[cfg(miri)]
+    fn aamp_files() -> impl Iterator<Item = std::path::PathBuf> {
+        // Miri interprets every operation, so only a couple of the small
+        // fixtures are covered there; the full corpus still runs natively.
+        const MAX_FIXTURE_BYTES: u64 = 8 * 1024;
+        const MAX_FIXTURE_FILES: usize = 2;
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if !path.extension().is_some_and(|ext| ext == "yml")
+                    && path
+                        .metadata()
+                        .is_ok_and(|meta| meta.len() <= MAX_FIXTURE_BYTES)
+                {
+                    out.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(std::path::Path::new("test/aamp"), &mut files);
+        files.truncate(MAX_FIXTURE_FILES);
+        files.into_iter()
+    }
+
+    #[test]
+    fn binary_roundtrip() {
+        for file in aamp_files() {
             println!("{}", file.display());
             let data = std::fs::read(&file).unwrap();
             let pio = ParameterIO::from_binary(data).unwrap();

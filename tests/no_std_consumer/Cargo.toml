@@ -1,0 +1,15 @@
+[package]
+name = "roead-no-std-consumer"
+description = "Standalone no_std consumer of roead proving the core needs no allocator"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[lib]
+# staticlib so it can be linked into embedded firmware; `cargo build` for
+# thumb verifies the no_std + no_alloc configuration compiles end to end.
+crate-type = ["staticlib"]
+
+[dependencies]
+roead = { path = "../../", default-features = false, features = ["aamp", "byml", "sarc", "yaz0"] }

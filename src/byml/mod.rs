@@ -5,26 +5,20 @@
 //! ```
 //! # use roead::byml::Byml;
 //! # use std::{fs::read, error::Error};
-//! # fn docttest() -> Result<(), Box<dyn Error>> {
+//! # fn doctest() -> Result<(), Box<dyn Error>> {
 //! let buf: Vec<u8> = std::fs::read("test/byml/A-1_Dynamic.byml")?;
 //! let map_unit = Byml::from_binary(&buf)?;
-//! let text: String = std::fs::read_to_string("test/byml/A-1_Dynamic.yml")?;
-//! //let map_unit2 = Byml::from_text(&text)?;
-//! //assert_eq!(map_unit, map_unit2);
 //! # Ok(())
 //! # }
 //! ```
 //! You can also easily serialize to binary or a YAML string.
 //! ```no_run
 //! # use roead::{byml::Byml, Endian};
-//! # fn docttest() -> Result<(), Box<dyn std::error::Error>> {
-//! let buf: Vec<u8> = std::fs::read("test/aamp/A-1_Dynamic.byml")?;
+//! # fn doctest() -> Result<(), Box<dyn std::error::Error>> {
+//! let buf: Vec<u8> = std::fs::read("test/byml/A-1_Dynamic.byml")?;
 //! let map_unit = Byml::from_binary(&buf)?;
-//! //std::fs::write("A-1_Static.yml", &map_unit.to_text())?;
-//! std::fs::write(
-//!     "test/aamp/A-1_Dynamic.byml",
-//!     &map_unit.to_binary(Endian::Big),
-//! )?;
+//! std::fs::write("A-1_Dynamic.yml", &map_unit.to_text())?;
+//! std::fs::write("A-1_Dynamic.byml", &map_unit.to_binary(Endian::Big))?;
 //! # Ok(())
 //! # }
 //! ```
@@ -33,7 +27,7 @@
 //! variant value:
 //! ```
 //! # use roead::byml::Byml;
-//! # fn docttest() -> Result<(), Box<dyn std::error::Error>> {
+//! # fn doctest() -> Result<(), Box<dyn std::error::Error>> {
 //! # let some_data = b"BYML";
 //! let doc = Byml::from_binary(some_data)?;
 //! let map = doc.as_map().unwrap();
@@ -42,15 +36,18 @@
 //! ```
 //!
 //! Most of the node types are fairly self-explanatory. Arrays are implemented
-//! as `Vec<Byml>`, and maps as `FxHashMap<String, Byml>`. The new v7 hash maps
-//! are `FxHashMap<u32, Byml>` and `FxHashMap<u32, (Byml, u32)>`.
+//! as `Vec<Byml>`, and maps as `hashbrown::HashMap<String, Byml>` hashed with
+//! rustc-hash's `FxBuildHasher` (insertion order is not preserved; inserting a
+//! duplicate key overwrites the previous value, so the last write wins). The
+//! new v7 hash maps are `hashbrown::HashMap<u32, Byml>` and
+//! `hashbrown::HashMap<u32, (Byml, u32)>`.
 //!
 //! For convenience, a `Byml` *known* to be an array or map can be
 //! indexed. **Panics if the node has the wrong type, the index has the wrong
 //! type, or the index is not found**.
 //! ```
 //! # use roead::byml::Byml;
-//! # fn docttest() -> Result<(), Box<dyn std::error::Error>> {
+//! # fn doctest() -> Result<(), Box<dyn std::error::Error>> {
 //! let buf: Vec<u8> = std::fs::read("test/byml/ActorInfo.product.byml")?;
 //! let actor_info = Byml::from_binary(&buf)?;
 //! assert_eq!(actor_info["Actors"].as_array().unwrap().len(), 7934);
@@ -60,16 +57,48 @@
 //! ```
 #[cfg(feature = "yaml")]
 mod text;
+
+#[cfg(feature = "byml")]
+pub mod borrow;
+
+#[cfg(all(feature = "alloc", feature = "byml"))]
 mod writer;
+
+#[cfg(all(feature = "alloc", feature = "byml"))]
+use alloc::vec::Vec;
+
+#[cfg(feature = "alloc")]
 use num_traits::AsPrimitive;
+#[cfg(all(feature = "alloc", feature = "byml"))]
+use rustc_hash::FxBuildHasher;
+#[cfg(all(feature = "alloc", feature = "byml"))]
 use smartstring::alias::String;
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 use crate::{Error, Result};
-mod parser;
 
+#[inline(always)]
+#[allow(dead_code)]
+const fn is_container_type(node_type: u8) -> bool {
+    matches!(
+        node_type,
+        borrow::TAG_ARRAY | borrow::TAG_MAP | borrow::TAG_VALUE_HASH_MAP | borrow::TAG_HASH_MAP
+    )
+}
+
+#[inline(always)]
+#[allow(dead_code)]
+const fn is_valid_version(version: u16) -> bool {
+    version >= 1 && version < 8
+}
+
+/// Node type tag used by the owned writer (`alloc`).
+///
+/// `StringTable` is kept for completeness; the writer references the borrowed
+/// `TAG_*` constants directly.
+#[cfg(all(feature = "alloc", feature = "byml"))]
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[binrw::binrw]
-#[brw(repr = u8)]
 #[repr(u8)]
 enum NodeType {
     HashMap = 0x20,
@@ -90,38 +119,6 @@ enum NodeType {
     Null = 0xff,
 }
 
-#[inline(always)]
-const fn is_container_type(node_type: NodeType) -> bool {
-    matches!(
-        node_type,
-        NodeType::Array | NodeType::Map | NodeType::ValueHashMap | NodeType::HashMap
-    )
-}
-
-#[inline(always)]
-const fn is_valid_version(version: u16) -> bool {
-    version >= 1 && version < 8
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum BymlError {
-    #[error("Invalid version: {0}")]
-    InvalidVersion(u16),
-    #[error("Incorrect BYML node type: found `{0}`, expected `{1}`.")]
-    TypeError(std::string::String, std::string::String),
-    #[error(transparent)]
-    BinaryRwError(#[from] binrw::Error),
-    #[error(transparent)]
-    IoError(#[from] std::io::Error),
-    #[error("Error parsing BYML data: {0}")]
-    ParseError(&'static str),
-}
-
-/// A BYML hash node.
-pub type Map = rustc_hash::FxHashMap<String, Byml>;
-pub type HashMap = rustc_hash::FxHashMap<u32, Byml>;
-pub type ValueHashMap = rustc_hash::FxHashMap<u32, (Byml, u32)>;
-
 /// Convenience type used for indexing into `Byml`s
 pub enum BymlIndex<'a> {
     /// Index into a hash node. The key is a string.
@@ -134,12 +131,6 @@ pub enum BymlIndex<'a> {
 
 impl<'a> From<&'a str> for BymlIndex<'a> {
     fn from(s: &'a str) -> Self {
-        Self::StringIdx(s)
-    }
-}
-
-impl<'a> From<&'a String> for BymlIndex<'a> {
-    fn from(s: &'a String) -> Self {
         Self::StringIdx(s)
     }
 }
@@ -163,10 +154,27 @@ impl<'a> From<u32> for BymlIndex<'a> {
     }
 }
 
-/// Represents a Nintendo binary YAML (BYML) document or node.
+#[cfg(all(feature = "alloc", feature = "byml"))]
+impl<'a> From<&'a String> for BymlIndex<'a> {
+    fn from(s: &'a String) -> Self {
+        Self::StringIdx(s)
+    }
+}
+
+/// A BYML hash node (owned, `alloc`).
+#[cfg(all(feature = "alloc", feature = "byml"))]
+pub type Map = hashbrown::HashMap<String, Byml, FxBuildHasher>;
+/// A BYML u32-keyed hash map (owned, `alloc`).
+#[cfg(all(feature = "alloc", feature = "byml"))]
+pub type HashMap = hashbrown::HashMap<u32, Byml, FxBuildHasher>;
+/// A BYML u32-keyed hash map with an auxiliary u32 (owned, `alloc`).
+#[cfg(all(feature = "alloc", feature = "byml"))]
+pub type ValueHashMap = hashbrown::HashMap<u32, (Byml, u32), FxBuildHasher>;
+
+/// Represents a Nintendo binary YAML (BYML) document or node (owned, `alloc`).
+#[cfg(all(feature = "alloc", feature = "byml"))]
 #[cfg_attr(feature = "with-serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone)]
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub enum Byml {
     /// String value.
     String(String),
@@ -201,24 +209,25 @@ pub enum Byml {
     Null,
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl Byml {
-    fn type_name(&self) -> String {
+    fn type_name(&self) -> &'static str {
         match self {
-            Byml::String(_) => "String".into(),
-            Byml::BinaryData(_) => "Binary".into(),
-            Byml::FileData(_) => "File".into(),
-            Byml::Array(_) => "Array".into(),
-            Byml::Map(_) => "Map".into(),
-            Byml::HashMap(_) => "HashMap".into(),
-            Byml::ValueHashMap(_) => "ValueHashMap".into(),
-            Byml::Bool(_) => "Bool".into(),
-            Byml::I32(_) => "I32".into(),
-            Byml::Float(_) => "Float".into(),
-            Byml::U32(_) => "U32".into(),
-            Byml::I64(_) => "I64".into(),
-            Byml::U64(_) => "U64".into(),
-            Byml::Double(_) => "Double".into(),
-            Byml::Null => "Null".into(),
+            Byml::String(_) => "String",
+            Byml::BinaryData(_) => "Binary",
+            Byml::FileData(_) => "File",
+            Byml::Array(_) => "Array",
+            Byml::Map(_) => "Map",
+            Byml::HashMap(_) => "HashMap",
+            Byml::ValueHashMap(_) => "ValueHashMap",
+            Byml::Bool(_) => "Bool",
+            Byml::I32(_) => "I32",
+            Byml::Float(_) => "Float",
+            Byml::U32(_) => "U32",
+            Byml::I64(_) => "I64",
+            Byml::U64(_) => "U64",
+            Byml::Double(_) => "Double",
+            Byml::Null => "Null",
         }
     }
 
@@ -623,16 +632,18 @@ impl Byml {
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<bool> for Byml {
     fn from(value: bool) -> Self {
         Self::Bool(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for bool {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         match value {
             Byml::Bool(v) => Ok(v),
             _ => Err(value),
@@ -640,94 +651,107 @@ impl TryFrom<Byml> for bool {
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<i32> for Byml {
     fn from(value: i32) -> Self {
         Self::I32(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for i32 {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         value.as_int().map_err(|_| value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<u32> for Byml {
     fn from(value: u32) -> Self {
         Self::U32(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for u32 {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         value.as_int().map_err(|_| value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<i64> for Byml {
     fn from(value: i64) -> Self {
         Self::I64(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for i64 {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         value.as_int().map_err(|_| value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<u64> for Byml {
     fn from(value: u64) -> Self {
         Self::U64(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for u64 {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         value.as_int().map_err(|_| value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<f32> for Byml {
     fn from(value: f32) -> Self {
         Self::Float(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for f32 {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         value.as_num().map_err(|_| value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<f64> for Byml {
     fn from(value: f64) -> Self {
         Self::Double(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for f64 {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         value.as_num().map_err(|_| value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for Vec<u8> {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         match value {
             Byml::BinaryData(v) => Ok(v),
             _ => Err(value),
@@ -735,16 +759,18 @@ impl TryFrom<Byml> for Vec<u8> {
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<Vec<Byml>> for Byml {
     fn from(value: Vec<Byml>) -> Self {
         Self::Array(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for Vec<Byml> {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         match value {
             Byml::Array(v) => Ok(v),
             _ => Err(value),
@@ -752,16 +778,18 @@ impl TryFrom<Byml> for Vec<Byml> {
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<Map> for Byml {
     fn from(value: Map) -> Self {
         Self::Map(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for Map {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         match value {
             Byml::Map(v) => Ok(v),
             _ => Err(value),
@@ -769,16 +797,18 @@ impl TryFrom<Byml> for Map {
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<HashMap> for Byml {
     fn from(value: HashMap) -> Self {
         Self::HashMap(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for HashMap {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         match value {
             Byml::HashMap(map) => Ok(map),
             _ => Err(value),
@@ -786,16 +816,18 @@ impl TryFrom<Byml> for HashMap {
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<ValueHashMap> for Byml {
     fn from(value: ValueHashMap) -> Self {
         Self::ValueHashMap(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for ValueHashMap {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         match value {
             Byml::ValueHashMap(map) => Ok(map),
             _ => Err(value),
@@ -803,40 +835,46 @@ impl TryFrom<Byml> for ValueHashMap {
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<&str> for Byml {
     fn from(value: &str) -> Self {
         Self::String(value.into())
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<String> for Byml {
     fn from(value: String) -> Self {
         Self::String(value)
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<&String> for Byml {
     fn from(value: &String) -> Self {
         Self::String(value.clone())
     }
 }
 
-impl From<std::string::String> for Byml {
-    fn from(value: std::string::String) -> Self {
+#[cfg(all(feature = "alloc", feature = "byml"))]
+impl From<alloc::string::String> for Byml {
+    fn from(value: alloc::string::String) -> Self {
         Self::String(value.into())
     }
 }
 
-impl From<&std::string::String> for Byml {
-    fn from(value: &std::string::String) -> Self {
+#[cfg(all(feature = "alloc", feature = "byml"))]
+impl From<&alloc::string::String> for Byml {
+    fn from(value: &alloc::string::String) -> Self {
         Self::String(value.into())
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl TryFrom<Byml> for String {
     type Error = Byml;
 
-    fn try_from(value: Byml) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: Byml) -> core::result::Result<Self, Self::Error> {
         match value {
             Byml::String(v) => Ok(v),
             _ => Err(value),
@@ -850,25 +888,28 @@ impl TryFrom<Byml> for String {
 //     }
 // }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl From<&[Byml]> for Byml {
     fn from(value: &[Byml]) -> Self {
         Self::Array(value.to_vec())
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl<S: Into<String>> FromIterator<(S, Byml)> for Byml {
     fn from_iter<T: IntoIterator<Item = (S, Byml)>>(iter: T) -> Self {
         Self::Map(iter.into_iter().map(|(k, v)| (k.into(), v)).collect())
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl FromIterator<Byml> for Byml {
     fn from_iter<T: IntoIterator<Item = Byml>>(iter: T) -> Self {
         Self::Array(iter.into_iter().collect())
     }
 }
 
-
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl PartialEq for Byml {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
@@ -881,21 +922,23 @@ impl PartialEq for Byml {
             (Byml::ValueHashMap(h1), Byml::ValueHashMap(h2)) => h1 == h2,
             (Byml::Bool(b1), Byml::Bool(b2)) => b1 == b2,
             (Byml::I32(i1), Byml::I32(i2)) => i1 == i2,
-            (Byml::Float(f1), Byml::Float(f2)) => almost::equal(*f1, *f2),
+            (Byml::Float(f1), Byml::Float(f2)) => eq_f32(*f1, *f2),
             (Byml::U32(u1), Byml::U32(u2)) => u1 == u2,
             (Byml::I64(i1), Byml::I64(i2)) => i1 == i2,
             (Byml::U64(u1), Byml::U64(u2)) => u1 == u2,
-            (Byml::Double(d1), Byml::Double(d2)) => almost::equal(*d1, *d2),
+            (Byml::Double(d1), Byml::Double(d2)) => eq_f64(*d1, *d2),
             (Byml::Null, Byml::Null) => true,
             _ => false,
         }
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl Eq for &Byml {}
 
-impl std::hash::Hash for Byml {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+#[cfg(all(feature = "alloc", feature = "byml"))]
+impl core::hash::Hash for Byml {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
         match self {
             Byml::String(s) => s.hash(state),
             Byml::BinaryData(b) => b.hash(state),
@@ -932,12 +975,13 @@ impl std::hash::Hash for Byml {
                 b"d".hash(state);
                 d.to_bits().hash(state)
             }
-            Byml::Null => std::hash::Hash::hash(&0, state),
+            Byml::Null => core::hash::Hash::hash(&0, state),
         }
     }
 }
 
-impl<'a, I: Into<BymlIndex<'a>>> std::ops::Index<I> for Byml {
+#[cfg(all(feature = "alloc", feature = "byml"))]
+impl<'a, I: Into<BymlIndex<'a>>> core::ops::Index<I> for Byml {
     type Output = Byml;
 
     fn index(&self, index: I) -> &Self::Output {
@@ -951,7 +995,8 @@ impl<'a, I: Into<BymlIndex<'a>>> std::ops::Index<I> for Byml {
     }
 }
 
-impl<'a, I: Into<BymlIndex<'a>>> std::ops::IndexMut<I> for Byml {
+#[cfg(all(feature = "alloc", feature = "byml"))]
+impl<'a, I: Into<BymlIndex<'a>>> core::ops::IndexMut<I> for Byml {
     fn index_mut(&mut self, index: I) -> &mut Self::Output {
         match (self, index.into()) {
             (Byml::Array(a), BymlIndex::ArrayIdx(i)) => &mut a[i],
@@ -967,6 +1012,7 @@ impl<'a, I: Into<BymlIndex<'a>>> std::ops::IndexMut<I> for Byml {
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
 impl Byml {
     #[inline]
     fn get_node_type(&self) -> NodeType {
@@ -1006,6 +1052,37 @@ impl Byml {
     }
 }
 
+#[cfg(all(feature = "alloc", feature = "byml"))]
+fn eq_f32(a: f32, b: f32) -> bool {
+    almost::equal(a, b)
+}
+
+#[cfg(all(feature = "alloc", feature = "byml"))]
+fn eq_f64(a: f64, b: f64) -> bool {
+    almost::equal(a, b)
+}
+
+#[cfg(all(feature = "alloc", feature = "byml"))]
+impl Byml {
+    /// Load a document from binary data.
+    ///
+    /// Parsing delegates to the borrowed reader in [`crate::byml::borrow::Byml::from_binary`],
+    /// which eagerly validates the document; the result is then materialized
+    /// into owned nodes. Under `std` + `yaz0`, Yaz0-compressed input is
+    /// auto-decompressed by the borrowed reader.
+    pub fn from_binary(data: impl AsRef<[u8]>) -> Result<Byml> {
+        Ok(borrow::Byml::from_binary(data.as_ref())?.to_owned())
+    }
+
+    /// Read a document from a binary reader.
+    #[cfg(feature = "std")]
+    pub fn read<R: std::io::Read + std::io::Seek>(mut reader: R) -> Result<Byml> {
+        let mut buf = Vec::new();
+        reader.read_to_end(&mut buf)?;
+        Self::from_binary(buf)
+    }
+}
+
 /// Convenience macro to construct a [`Byml`] map using map literal syntax.
 /// Example:
 ///
@@ -1018,6 +1095,7 @@ impl Byml {
 /// ```
 ///
 /// Adapted from <https://github.com/bluss/maplit/blob/master/src/lib.rs>
+#[cfg(all(feature = "alloc", feature = "byml"))]
 #[macro_export]
 macro_rules! map {
     (@single $($x:tt)*) => (());
@@ -1031,12 +1109,13 @@ macro_rules! map {
             _map.reserve(_cap);
 
             $(
-                let _ = _map.insert(::smartstring::alias::String::from($key), $value);
+                let _ = _map.insert($key.into(), $value);
             )*
             $crate::byml::Byml::Map(_map)
         }
     };
 }
+#[cfg(all(feature = "alloc", feature = "byml"))]
 pub use map;
 
 /// Convenience macro to construct a [`Byml`] array using array literal syntax.
@@ -1046,18 +1125,20 @@ pub use map;
 /// # use roead::byml::*;
 /// let arr = array!(Byml::Bool(true), Byml::I32(0), Byml::String("test".into()));
 /// ```
+#[cfg(all(feature = "alloc", feature = "byml"))]
 #[macro_export]
 macro_rules! array {
     () => (
         $crate::byml::Byml::Array(Default::default())
     );
     ($elem:expr; $n:expr) => (
-        $crate::byml::Byml::Array(vec![$elem, $n])
+        $crate::byml::Byml::Array(::core::iter::repeat($elem).take($n).collect())
     );
     ($($x:expr),+ $(,)?) => (
-        $crate::byml::Byml::Array(vec![$($x),+])
+        $crate::byml::Byml::Array([$($x),+].into_iter().collect())
     );
 }
+#[cfg(all(feature = "alloc", feature = "byml"))]
 pub use array;
 
 #[cfg(test)]
@@ -1077,11 +1158,20 @@ static FILES: &[&str] = &[
 ];
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use super::*;
 
     #[test]
     fn accessors() {
+        #[cfg(miri)]
+        let mut actorinfo = map!(
+            "Actors" => array!(
+                map!("name" => Byml::String("first".into())),
+                map!("name" => Byml::String("second".into())),
+            )
+        );
+        #[cfg(not(miri))]
         let mut actorinfo =
             Byml::from_binary(std::fs::read("test/byml/ActorInfo.product.byml").unwrap()).unwrap();
         let actorinfo_hash = actorinfo.as_mut_map().unwrap();
@@ -1105,5 +1195,11 @@ mod tests {
         assert_eq!(map["test"], Byml::String("bob".into()));
         let arr = array!(Byml::String("bob".into()), Byml::Bool(true));
         assert_eq!(arr.as_array().unwrap().len(), 2);
+        let repeated = array!(Byml::I32(42); 3);
+        assert_eq!(repeated.as_array().unwrap(), &[
+            Byml::I32(42),
+            Byml::I32(42),
+            Byml::I32(42)
+        ]);
     }
 }

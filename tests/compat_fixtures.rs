@@ -1,9 +1,8 @@
-//! Compatibility ("golden fixture") tests for roead v2.0, step 1.
+//! Compatibility ("golden fixture") tests for roead.
 //!
-//! These tests capture the CURRENT parse/serialize behavior of the library as
-//! committed byte-for-byte expected artifacts under `test/fixtures/`, so that
-//! the v2.0 restructure (no_std, zero-copy readers, feature split) can verify
-//! every later step against them.
+//! These tests capture parse/serialize behavior as committed byte-for-byte
+//! expected artifacts under `test/fixtures/`, guarding the no_std, zero-copy
+//! readers, feature split, and owned APIs against compatibility regressions.
 //!
 //! ## Regeneration
 //!
@@ -28,12 +27,23 @@
 // ---------------------------------------------------------------------------
 
 mod harness {
-    use std::collections::BTreeMap;
-    use std::fs;
-    use std::path::Path;
+    use std::{
+        collections::BTreeMap,
+        fs,
+        path::Path,
+        sync::{Mutex, MutexGuard},
+    };
+
+    static MANIFEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn manifest_guard() -> MutexGuard<'static, ()> {
+        MANIFEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     /// SHA-256 (FIPS 180-4) implemented in-tree so the fixture harness has no
-    /// extra dependencies (Cargo.toml is intentionally unchanged in this step).
+    /// extra dependencies.
     pub fn sha256(data: &[u8]) -> [u8; 32] {
         let mut h: [u32; 8] = [
             0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
@@ -122,6 +132,7 @@ mod harness {
     pub enum Format {
         Byml,
         Aamp,
+        Sarc,
     }
 
     impl Format {
@@ -129,6 +140,7 @@ mod harness {
             match self {
                 Format::Byml => "test/fixtures/byml",
                 Format::Aamp => "test/fixtures/aamp",
+                Format::Sarc => "test/fixtures/sarc",
             }
         }
     }
@@ -144,7 +156,8 @@ mod harness {
         /// Feature that must be enabled for the parse-smoke check to run
         /// (e.g. Yaz0 decompression), or `None`.
         pub parse_requires: Option<&'static str>,
-        pub artifacts: &'static [&'static str], // artifact kinds, e.g. &["yml", "le.bin", "be.bin"]
+        pub artifacts: &'static [&'static str], /* artifact kinds, e.g. &["yml", "le.bin",
+                                                 * "be.bin"] */
     }
 
     /// Basename of a source path (everything after the final `/`).
@@ -299,6 +312,36 @@ mod harness {
             parse_requires: None,
             artifacts: &["yml", "bin"],
         },
+        // --- SARC snapshots (< 64 KiB; byte-for-byte writer snapshot) ---
+        Fixture {
+            source: "test/sarc/ActorObserverByActorTagTag.sarc",
+            format: Format::Sarc,
+            snapshot: true,
+            parse_requires: None,
+            artifacts: &["bin"],
+        },
+        // --- SARC manifest-only (>= 64 KiB; parse-smoke only, no byte snapshots) ---
+        Fixture {
+            source: "test/sarc/A-1.00.sarc",
+            format: Format::Sarc,
+            snapshot: false,
+            parse_requires: None,
+            artifacts: &[],
+        },
+        Fixture {
+            source: "test/sarc/test.sarc",
+            format: Format::Sarc,
+            snapshot: false,
+            parse_requires: None,
+            artifacts: &[],
+        },
+        Fixture {
+            source: "test/sarc/Dungeon119.pack",
+            format: Format::Sarc,
+            snapshot: false,
+            parse_requires: None,
+            artifacts: &[],
+        },
     ];
 
     pub fn update_mode() -> bool {
@@ -310,25 +353,64 @@ mod harness {
         fs::read_to_string("test/fixtures/manifest.json").ok()
     }
 
-    /// Soft consistency check for the committed manifest: every fixture's
-    /// source and every committed artifact path must appear in the manifest
-    /// text.
-    pub fn check_manifest_presence() {
-        let Some(manifest) = read_manifest() else {
+    /// Verify the committed manifest against every source and expected
+    /// artifact, including byte lengths and SHA-256 hashes.
+    pub fn check_manifest_integrity() {
+        if update_mode() {
             return;
-        };
+        }
+        let _guard = manifest_guard();
+        let manifest = read_manifest().expect("test/fixtures/manifest.json is missing");
         for fixture in FIXTURES {
-            let source = basename(fixture.source);
+            let source_name = basename(fixture.source);
+            let source_block = manifest
+                .split("\n    {\n")
+                .find(|block| block.contains(&format!("\"source\": \"{}\"", fixture.source)))
+                .unwrap_or_else(|| panic!("manifest.json does not mention source {source_name}"));
+            let source = fs::read(fixture.source).unwrap();
+            let source_hash = sha256_hex(&sha256(&source));
             assert!(
-                manifest.contains(source),
-                "manifest.json does not mention source {source}"
+                source_block.contains(&format!("\"source_size\": {}", source.len())),
+                "manifest source size is stale for {source_name}"
+            );
+            assert!(
+                source_block.contains(&format!("\"source_sha256\": \"{source_hash}\"")),
+                "manifest source hash is stale for {source_name}"
             );
             for kind in fixture.artifacts {
-                let path = artifact_path(fixture.format, basename(fixture.source), kind);
-                assert!(
-                    manifest.contains(&path),
-                    "manifest.json does not mention artifact {path}"
+                let path = artifact_path(fixture.format, source_name, kind);
+                let bytes = fs::read(&path).unwrap();
+                let hash = sha256_hex(&sha256(&bytes));
+                let expected = format!(
+                    "{{\"path\": \"{}\", \"kind\": \"{}\", \"size\": {}, \"sha256\": \"{}\"}}",
+                    json_escape(&path),
+                    kind,
+                    bytes.len(),
+                    hash
                 );
+                let artifact_line = manifest
+                    .lines()
+                    .map(str::trim)
+                    .map(|line| line.trim_end_matches(','))
+                    .find(|line| line.contains(&format!("\"path\": \"{path}\"")))
+                    .unwrap_or_else(|| panic!("manifest.json does not mention artifact {path}"));
+                assert_eq!(
+                    artifact_line, expected,
+                    "manifest artifact metadata is stale for {path}"
+                );
+            }
+        }
+
+        for format in [Format::Aamp, Format::Byml, Format::Sarc] {
+            for entry in fs::read_dir(format.dir()).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().and_then(|ext| ext.to_str()) == Some("expected") {
+                    let path = path.to_string_lossy().replace('\\', "/");
+                    assert!(
+                        manifest.contains(&*path),
+                        "manifest.json does not mention expected artifact {path}"
+                    );
+                }
             }
         }
     }
@@ -353,15 +435,18 @@ mod harness {
         let exp_slice = &expected[start..end.min(len_exp)];
         let act_slice = &actual[start..end.min(len_act)];
         panic!(
-            "{label} mismatch: first differing byte at byte {first} \
-             (expected length {len_exp}, actual length {len_act})\n  expected: {:02x?}\n  actual:   {:02x?}",
-            exp_slice, act_slice
+            "{label} mismatch: first differing byte at byte {first} (expected length {len_exp}, \
+             actual length {len_act})\n  expected: {exp_slice:02x?}\n  actual:   {act_slice:02x?}"
         );
     }
 
     /// Text comparison: reports the first differing line, then the byte diff.
+    #[cfg(any(feature = "aamp", feature = "byml"))]
     pub fn compare_text(label: &str, expected: &[u8], actual: &[u8]) {
-        let exp_text = String::from_utf8_lossy(expected);
+        // `.gitattributes` preserves LF in fresh checkouts. Normalize expected
+        // snapshots as well so already-converted Windows clones remain usable.
+        let exp_text = String::from_utf8_lossy(expected).replace("\r\n", "\n");
+        let expected = exp_text.as_bytes();
         let act_text = String::from_utf8_lossy(actual);
         for (n, (le, la)) in exp_text.lines().zip(act_text.lines()).enumerate() {
             if le != la {
@@ -409,7 +494,9 @@ mod harness {
 
     #[derive(Clone, Debug)]
     pub enum JValue {
+        #[cfg(feature = "byml")]
         Null,
+        #[cfg(feature = "byml")]
         Bool(bool),
         U64(u64),
         String(String),
@@ -431,7 +518,9 @@ mod harness {
     impl JValue {
         fn emit(&self, out: &mut String) {
             match self {
+                #[cfg(feature = "byml")]
                 JValue::Null => out.push_str("null"),
+                #[cfg(feature = "byml")]
                 JValue::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
                 JValue::U64(v) => out.push_str(&v.to_string()),
                 JValue::String(s) => {
@@ -465,6 +554,7 @@ mod harness {
         }
     }
 
+    #[cfg(feature = "byml")]
     pub fn header_endian(data: &[u8]) -> Option<&'static str> {
         if data.len() < 2 {
             return None;
@@ -476,6 +566,7 @@ mod harness {
         }
     }
 
+    #[cfg(feature = "byml")]
     pub fn header_version(data: &[u8]) -> Option<u64> {
         if data.len() < 4 {
             return None;
@@ -484,9 +575,9 @@ mod harness {
     }
 
     pub struct ManifestArtifact {
-        pub path: String,
-        pub kind: String,
-        pub size: u64,
+        pub path:   String,
+        pub kind:   String,
+        pub size:   u64,
         pub sha256: String,
     }
 
@@ -537,7 +628,7 @@ mod harness {
                 out.push('}');
             }
             if self.artifacts.is_empty() {
-                out.push_str("]");
+                out.push(']');
             } else {
                 out.push_str("\n      ]");
             }
@@ -550,9 +641,10 @@ mod harness {
     /// earlier by another feature-gated test module are preserved so the
     /// manifest is complete after all fixture tests have run.
     pub fn write_manifest(entries: &[ManifestEntry]) {
+        let _guard = manifest_guard();
         fs::create_dir_all("test/fixtures").unwrap();
-        let new_sources: Vec<&str> = entries.iter().map(|e| e.source.as_str()).collect();
         let mut kept_blocks: Vec<String> = Vec::new();
+        let mut replaced = vec![false; entries.len()];
         if let Ok(text) = fs::read_to_string("test/fixtures/manifest.json") {
             let mut block = String::new();
             let mut in_block = false;
@@ -575,11 +667,18 @@ mod harness {
                         }
                     }
                     if line.starts_with("    }") {
-                        if source
-                            .as_ref()
-                            .map(|s| !new_sources.contains(&s.as_str()))
-                            .unwrap_or(true)
+                        if let Some(index) = entries
+                            .iter()
+                            .position(|entry| Some(entry.source.as_str()) == source.as_deref())
                         {
+                            // Replace in place so parallel update runs cannot
+                            // reorder entries according to test scheduling.
+                            let mut replacement = String::new();
+                            entries[index].emit(&mut replacement);
+                            replacement.push('\n');
+                            kept_blocks.push(replacement);
+                            replaced[index] = true;
+                        } else {
                             kept_blocks.push(std::mem::take(&mut block));
                         }
                         in_block = false;
@@ -590,10 +689,12 @@ mod harness {
         let mut out = String::new();
         out.push_str("{\n");
         out.push_str(
-            "  \"roead_compatibility_fixtures\": \"step 1 golden fixtures for parse/serialize behavior\",\n",
+            "  \"roead_compatibility_fixtures\": \"golden fixtures for parse/serialize \
+             behavior\",\n",
         );
         out.push_str(
-            "  \"note\": \"Regenerate with UPDATE_FIXTURES=1. Byte-for-byte authority is the committed .expected files.\",\n",
+            "  \"note\": \"Regenerate with UPDATE_FIXTURES=1. Byte-for-byte authority is the \
+             committed .expected files.\",\n",
         );
         out.push_str("  \"entries\": [\n");
         let mut first = true;
@@ -603,9 +704,11 @@ mod harness {
             }
             first = false;
             out.push_str(block);
-            out.push('\n');
         }
-        for (_i, entry) in entries.iter().enumerate() {
+        for (index, entry) in entries.iter().enumerate() {
+            if replaced[index] {
+                continue;
+            }
             if !first {
                 out.push_str(",\n");
             }
@@ -618,6 +721,7 @@ mod harness {
     }
 
     /// Structural summary of a parsed BYML document (human-reviewable manifest).
+    #[cfg(feature = "byml")]
     pub fn byml_summary(doc: &roead::byml::Byml) -> JValue {
         let (root_kind, entry_count) = match doc {
             roead::byml::Byml::Array(v) => ("Array", v.len()),
@@ -633,6 +737,7 @@ mod harness {
     }
 
     /// Structural summary of parameter types in an AAMP tree.
+    #[cfg(feature = "aamp")]
     pub fn aamp_summary(version: u32, pio: &roead::aamp::ParameterIO) -> JValue {
         let mut counts: BTreeMap<&'static str, u64> = BTreeMap::new();
         fn walk(list: &roead::aamp::ParameterList, counts: &mut BTreeMap<&'static str, u64>) {
@@ -684,6 +789,19 @@ mod harness {
         );
         JValue::Map(map)
     }
+
+    /// Structural summary of a parsed SARC archive (human-reviewable manifest).
+    #[cfg(feature = "sarc")]
+    pub fn sarc_summary(sarc: &roead::sarc::Sarc) -> JValue {
+        let endian = match sarc.endian() {
+            roead::Endian::Little => "little",
+            roead::Endian::Big => "big",
+        };
+        JValue::Map(BTreeMap::from([
+            ("endian".into(), JValue::String(endian.into())),
+            ("entry_count".into(), JValue::U64(sarc.len() as u64)),
+        ]))
+    }
 }
 
 #[cfg(feature = "byml")]
@@ -730,13 +848,10 @@ mod byml_tests {
                 .unwrap_or_else(|e| panic!("failed to parse BYML {}: {e}", fixture.source));
 
             let summary = JValue::Map(BTreeMap::from([
-                (
-                    "version".into(),
-                    match header_version(&data) {
-                        Some(v) => JValue::U64(v),
-                        None => JValue::Null,
-                    },
-                ),
+                ("version".into(), match header_version(&data) {
+                    Some(v) => JValue::U64(v),
+                    None => JValue::Null,
+                }),
                 (
                     "endian".into(),
                     header_endian(&data).unwrap_or("unknown").into(),
@@ -762,7 +877,8 @@ mod byml_tests {
                     } else {
                         let committed = std::fs::read(&path).unwrap_or_else(|e| {
                             panic!(
-                                "committed artifact {path} missing (run with UPDATE_FIXTURES=1 --all-features): {e}"
+                                "committed artifact {path} missing (run with UPDATE_FIXTURES=1 \
+                                 --all-features): {e}"
                             )
                         });
                         if *kind == "yml" {
@@ -844,7 +960,8 @@ mod aamp_tests {
                     } else {
                         let committed = std::fs::read(&path).unwrap_or_else(|e| {
                             panic!(
-                                "committed artifact {path} missing (run with UPDATE_FIXTURES=1 --all-features): {e}"
+                                "committed artifact {path} missing (run with UPDATE_FIXTURES=1 \
+                                 --all-features): {e}"
                             )
                         });
                         if *kind == "yml" {
@@ -891,8 +1008,98 @@ mod aamp_tests {
     }
 }
 
-// Manifest presence check is cfg-free and runs under every feature set.
+#[cfg(all(feature = "std", feature = "sarc"))]
+mod sarc_tests {
+    use super::harness::*;
+
+    #[test]
+    fn sarc_fixtures() {
+        let mut entries = Vec::new();
+        for fixture in FIXTURES.iter().filter(|f| f.format == Format::Sarc) {
+            let base = basename(fixture.source);
+
+            let data = std::fs::read(fixture.source)
+                .unwrap_or_else(|e| panic!("failed to read {}: {e}", fixture.source));
+            let sarc = roead::sarc::Sarc::new(&data)
+                .unwrap_or_else(|e| panic!("failed to parse SARC {}: {e}", fixture.source));
+
+            let summary = sarc_summary(&sarc);
+
+            let mut artifacts = Vec::new();
+            if fixture.snapshot {
+                for kind in fixture.artifacts {
+                    let path = artifact_path(Format::Sarc, base, kind);
+                    let Some(bytes) = produce_sarc(&sarc, kind) else {
+                        continue;
+                    };
+                    // Writer output must reproduce the source archive byte-for-byte
+                    // (endian, file order, and contents preserved).
+                    if !update_mode() {
+                        assert_eq!(
+                            bytes, data,
+                            "writer output of {base} must be byte-identical to the source"
+                        );
+                    }
+                    if update_mode() {
+                        let (path, size, sha256) = write_artifact(Format::Sarc, base, kind, &bytes);
+                        artifacts.push(ManifestArtifact {
+                            path,
+                            kind: (*kind).to_string(),
+                            size,
+                            sha256,
+                        });
+                    } else {
+                        let committed = std::fs::read(&path).unwrap_or_else(|e| {
+                            panic!(
+                                "committed artifact {path} missing (run with UPDATE_FIXTURES=1 \
+                                 --all-features): {e}"
+                            )
+                        });
+                        compare_bytes(&path, &committed, &bytes);
+                    }
+                    // Reparse the writer output and verify preservation.
+                    let new_sarc = roead::sarc::Sarc::new(&bytes).unwrap_or_else(|e| {
+                        panic!("failed to reparse SARC writer output of {base}: {e}")
+                    });
+                    assert!(
+                        roead::sarc::Sarc::are_files_equal(&sarc, &new_sarc),
+                        "files not preserved across writer roundtrip of {base}"
+                    );
+                    assert_eq!(new_sarc.endian(), sarc.endian(), "{base}");
+                    assert_eq!(new_sarc.len(), sarc.len(), "{base}");
+                }
+            }
+
+            entries.push(ManifestEntry {
+                source: fixture.source.into(),
+                format: "sarc".into(),
+                source_size: data.len() as u64,
+                source_sha256: sha256_hex(&sha256(&data)),
+                snapshot: fixture.snapshot,
+                parse_requires: fixture.parse_requires.map(|s| s.into()),
+                summary,
+                artifacts,
+            });
+        }
+
+        if update_mode() {
+            write_manifest(&entries);
+        }
+    }
+
+    fn produce_sarc(sarc: &roead::sarc::Sarc, kind: &str) -> Option<Vec<u8>> {
+        match kind {
+            "bin" => {
+                let mut writer = roead::sarc::SarcWriter::from_sarc(sarc);
+                Some(writer.to_binary())
+            }
+            _ => unreachable!("unexpected sarc artifact kind {kind}"),
+        }
+    }
+}
+
+// Manifest integrity is cfg-free and runs under every feature set.
 #[test]
-fn manifest_presence() {
-    harness::check_manifest_presence();
+fn manifest_integrity() {
+    harness::check_manifest_integrity();
 }
