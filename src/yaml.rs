@@ -147,7 +147,7 @@ fn parse_float(value: &str) -> Result<f64> {
 /// allocation-free and lock-free while keeping the formatted float out of a
 /// returned owned value.
 pub(crate) fn with_float_str<T>(value: f64, f: impl FnOnce(&str) -> T) -> T {
-    use lexical_core::{FormattedSize, ToLexical};
+    use lexical::{FormattedSize, ToLexical};
     let mut buffer = [0u8; f64::FORMATTED_SIZE_DECIMAL + 1];
     let extra;
     let buf = if value.is_sign_negative() && value.is_zero() {
