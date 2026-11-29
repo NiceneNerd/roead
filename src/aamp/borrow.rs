@@ -24,9 +24,12 @@
 //! # }
 //! ```
 //!
-//! Under `std` and `yaz0`, compressed input is decompressed automatically and
-//! the decompressed buffer is kept alive by the returned value. Without
-//! `std`, decompress into your own buffer first and pass a slice.
+//! Yaz0-compressed input is rejected: decompress it first (`yaz0::decompress`
+//! with `std`, or `yaz0::decompress_into` with `alloc`) and pass the
+//! decompressed bytes. The owned `crate::aamp::ParameterIO::from_binary`
+//! still auto-decompresses. Keeping the borrowed reader allocation-free also
+//! makes every view `Send` and `Sync`, so borrowed archives can be shared
+//! across threads (e.g. with Rayon).
 //!
 //! ## Accessing Lists and Objects
 //!
@@ -74,15 +77,13 @@
 //!
 //! ## Feature Notes
 //!
-//! The reader is available with the `aamp` feature. `std` and `yaz0` add
-//! automatic decompression, and `alloc` adds `to_owned`. YAML output from
-//! borrowed views requires `std` and `yaml`.
+//! The reader is available with the `aamp` feature, works in `no_std` without
+//! an allocator, and only accepts uncompressed input. `alloc` adds
+//! `to_owned`. YAML output from borrowed views requires `std` and `yaml`.
 
 #[cfg(feature = "alloc")]
 use alloc::{borrow::ToOwned, boxed::Box, vec::Vec};
 use core::marker::PhantomData;
-#[cfg(all(feature = "std", feature = "yaz0"))]
-use std::rc::Rc;
 
 use num_traits::AsPrimitive;
 
@@ -112,43 +113,30 @@ const MAX_WORK: usize = 2_000_000;
 // Source abstraction
 // ---------------------------------------------------------------------------
 
-/// The backing storage for a borrowed parameter IO, together with the
-/// authoritative `file_size` boundary.
+/// The backing storage for a borrowed parameter IO: the caller's buffer plus
+/// the authoritative `file_size` boundary.
+///
+/// Borrowed readers only ever borrow the caller's buffer — never an owned
+/// copy — which keeps every view `Send` and `Sync` in all configurations.
 #[derive(Debug, Clone)]
-enum Source<'a> {
-    Borrowed {
-        data:  &'a [u8],
-        limit: usize,
-    },
-    #[cfg(all(feature = "std", feature = "yaz0"))]
-    Owned {
-        data:  Rc<[u8]>,
-        limit: usize,
-    },
+struct Source<'a> {
+    data:  &'a [u8],
+    limit: usize,
 }
 
 impl<'a> Source<'a> {
     fn bytes(&self) -> &[u8] {
-        match self {
-            Source::Borrowed { data, .. } => data,
-            #[cfg(all(feature = "std", feature = "yaz0"))]
-            Source::Owned { data, .. } => data.as_ref(),
-        }
+        self.data
     }
 
     fn limit(&self) -> usize {
-        match self {
-            Source::Borrowed { limit, .. } => *limit,
-            #[cfg(all(feature = "std", feature = "yaz0"))]
-            Source::Owned { limit, .. } => *limit,
-        }
+        self.limit
     }
 
     fn with_limit(self, limit: usize) -> Self {
-        match self {
-            Source::Borrowed { data, .. } => Source::Borrowed { data, limit },
-            #[cfg(all(feature = "std", feature = "yaz0"))]
-            Source::Owned { data, .. } => Source::Owned { data, limit },
+        Self {
+            data: self.data,
+            limit,
         }
     }
 
@@ -1735,21 +1723,16 @@ pub struct ParameterIO<'a> {
 }
 
 impl<'a> ParameterIO<'a> {
-    /// Makes the [`Source`] for `data`, auto-decompressing Yaz0 input under
-    /// `std` + `yaz0`.
+    /// Makes the [`Source`] for `data`. Yaz0-compressed input is rejected:
+    /// decompress it first and pass the decompressed bytes.
     fn make_source(data: &'a [u8]) -> Result<Source<'a>> {
-        #[cfg(all(feature = "std", feature = "yaz0"))]
-        {
-            if data.starts_with(b"Yaz0") {
-                let decompressed = crate::yaz0::decompress(data)?;
-                let len = decompressed.len();
-                return Ok(Source::Owned {
-                    data:  Rc::from(decompressed.into_boxed_slice()),
-                    limit: len,
-                });
-            }
+        if data.starts_with(b"Yaz0") {
+            return Err(Error::InvalidData(
+                "Yaz0-compressed input is not accepted by the borrowed reader: decompress it \
+                 first (yaz0::decompress with std, or yaz0::decompress_into with alloc)",
+            ));
         }
-        Ok(Source::Borrowed {
+        Ok(Source {
             data,
             limit: data.len(),
         })
@@ -1757,9 +1740,11 @@ impl<'a> ParameterIO<'a> {
 
     /// Parses and eagerly validates an AAMP parameter archive.
     ///
-    /// The input is borrowed directly. Uncompressed input is parsed without
-    /// allocating. Under `std` + `yaz0`, Yaz0-compressed input is decompressed
-    /// into a buffer owned by the returned value.
+    /// The input is borrowed directly and parsed without allocating. Yaz0-
+    /// compressed input is rejected: decompress it first (e.g. with
+    /// `yaz0::decompress` under `std`, or `yaz0::decompress_into` under
+    /// `alloc`) and pass the decompressed bytes. The owned
+    /// `crate::aamp::ParameterIO::from_binary` auto-decompresses for you.
     pub fn from_binary(data: &'a [u8]) -> Result<ParameterIO<'a>> {
         let source = Self::make_source(data)?;
         let bytes = source.bytes();

@@ -5,6 +5,33 @@ All notable changes to roead will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-11-29
+
+Mostly a fix for something 2.0.0 got wrong: the borrowed AAMP/BYML readers kept an
+`Rc` buffer inside the document for automatic Yaz0 decompression, which made every
+borrowed view not `Send`/`Sync` — so you couldn't use them with Rayon at all, a
+regression from the v1 owned API. The borrowed readers are now strictly zero-copy
+again.
+
+**Fixed**
+
+- Fixed borrowed AAMP/BYML views not being `Send` and `Sync` (with or without
+  `yaz0`), so `par_bridge`, `into_par_iter`, and plain threads now work with them.
+  Borrowed readers only ever borrow your buffer now — no hidden allocation, no
+  reference-counted copy
+- Borrowed `Byml::from_binary` and `ParameterIO::from_binary` now reject Yaz0 input
+  with a clear error instead of silently decompressing. Decompress first with
+  `yaz0::decompress` (std) or `yaz0::decompress_into` (alloc), then borrow the result
+
+**Changed**
+
+- The owned AAMP/BYML `from_binary` still auto-decompresses Yaz0 input, and now does
+  so with `alloc + yaz0` (matching SARC) instead of requiring `std`
+- SARC is unchanged: `alloc + yaz0` still auto-decompresses, since its owned buffer
+  is a `Vec` and does not affect thread safety
+- Added tests asserting the borrowed views are `Send + Sync` and driving them with
+  Rayon over real fixtures
+
 ## [2.0.1] - 2026-11-28
 
 A quick follow-up to 2.0.0, mostly about dependencies and a few lint fixes.

@@ -2,8 +2,9 @@
 //!
 //! Covers: synthetic fixtures for every parameter variant, differential
 //! comparison against the owned parser over the committed corpus, root/list
-//! object access, duplicate hashes, malformed-input rejection, `std` + `yaz0`
-//! auto-decompression, child-view lifetimes, and an allocation-count test.
+//! object access, duplicate hashes, malformed-input rejection, Yaz0 rejection
+//! by the borrowed reader (decompress first; the owned reader still
+//! auto-decompresses), child-view lifetimes, and an allocation-count test.
 //! The core-only tests (malformed input) need neither `std` nor `alloc`.
 
 #![cfg(feature = "aamp")]
@@ -1030,12 +1031,12 @@ fn file_size_non_aligned_oversize_rejected() {
 }
 
 // ---------------------------------------------------------------------------
-// std + yaz0 auto-decompression and child view lifetimes
+// Yaz0 handling: the borrowed reader rejects it; decompressing first works
 // ---------------------------------------------------------------------------
 
 #[test]
 #[cfg(all(feature = "std", feature = "yaz0"))]
-fn yaz0_auto_decompress_and_child_views() {
+fn yaz0_borrowed_rejects_explicit_decompress_works() {
     let params: Vec<(&str, OwnedParameter)> = vec![
         ("Kept", OwnedParameter::U32(42)),
         ("Gone", OwnedParameter::Bool(false)),
@@ -1045,16 +1046,39 @@ fn yaz0_auto_decompress_and_child_views() {
     let compressed = roead::yaz0::compress(&plain);
     assert!(compressed.starts_with(b"Yaz0"));
 
-    let pio = ParameterIO::from_binary(&compressed).unwrap();
-    assert_eq!(pio.version, 0);
-    assert_eq!(pio.data_type.as_str().unwrap(), "xml");
-    let obj = pio.object("YazObj").unwrap();
-    assert_eq!(obj.get("Kept").unwrap().as_u32().unwrap(), 42);
+    // The borrowed reader never allocates, so it rejects Yaz0 input.
+    assert!(matches!(
+        ParameterIO::from_binary(&compressed),
+        Err(roead::Error::InvalidData(_))
+    ));
 
-    // Child views remain valid after the document is dropped (Rc storage).
-    let kept = obj.get("Kept").unwrap();
-    drop(pio);
+    // Decompressing first and borrowing the result works.
+    let decompressed = roead::yaz0::decompress(&compressed).unwrap();
+    let kept = {
+        let pio = ParameterIO::from_binary(&decompressed).unwrap();
+        assert_eq!(pio.version, 0);
+        assert_eq!(pio.data_type.as_str().unwrap(), "xml");
+        let obj = pio.object("YazObj").unwrap();
+        assert_eq!(obj.get("Kept").unwrap().as_u32().unwrap(), 42);
+        // Child views borrow the input buffer, so they stay valid after the
+        // parsed handle itself is gone.
+        obj.get("Kept").unwrap()
+    };
     assert_eq!(kept.as_u32().unwrap(), 42);
+
+    // The owned reader still auto-decompresses Yaz0 input.
+    use roead::aamp::ParameterListing as _;
+    let owned = OwnedParameterIO::from_binary(&compressed).unwrap();
+    assert_eq!(
+        owned
+            .object("YazObj")
+            .unwrap()
+            .get("Kept")
+            .unwrap()
+            .as_u32()
+            .unwrap(),
+        42
+    );
 }
 
 // ---------------------------------------------------------------------------

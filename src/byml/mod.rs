@@ -1068,10 +1068,14 @@ impl Byml {
     ///
     /// Parsing delegates to the borrowed reader in [`crate::byml::borrow::Byml::from_binary`],
     /// which eagerly validates the document; the result is then materialized
-    /// into owned nodes. Under `std` + `yaz0`, Yaz0-compressed input is
-    /// auto-decompressed by the borrowed reader.
+    /// into owned nodes. Under `alloc` + `yaz0`, Yaz0-compressed input is
+    /// auto-decompressed first.
     pub fn from_binary(data: impl AsRef<[u8]>) -> Result<Byml> {
-        Ok(borrow::Byml::from_binary(data.as_ref())?.to_owned())
+        #[cfg(all(feature = "alloc", feature = "yaz0"))]
+        let data = crate::yaz0::decompress_if(data.as_ref());
+        #[cfg(not(all(feature = "alloc", feature = "yaz0")))]
+        let data = data.as_ref();
+        Ok(borrow::Byml::from_binary(&data)?.to_owned())
     }
 
     /// Read a document from a binary reader.

@@ -1,8 +1,9 @@
 //! Borrowed BYML reader tests.
 //!
 //! Covers: corpus parsing, differential comparison vs the owned parser,
-//! malformed-input rejection (no panics), Yaz0 auto-decompression under
-//! `std`, child-view validity, and an allocation-exercising test. The
+//! malformed-input rejection (no panics), Yaz0 rejection by the borrowed
+//! reader (decompress first; the owned reader still auto-decompresses),
+//! child-view validity, and an allocation-exercising test. The
 //! no-heap-allocation guarantee is enforced at compile time by the `byml`
 //! feature being core-only (compiles under `--no-default-features --features
 // byml` with no `alloc`).
@@ -469,16 +470,25 @@ fn malformed_unused_string_table_bad_utf8() {
 }
 
 // ---------------------------------------------------------------------------
-// Yaz0 auto-decompression + child view validity (std only)
+// Yaz0 handling: the borrowed reader rejects it; decompressing first works
 // ---------------------------------------------------------------------------
 
-#[cfg(feature = "std")]
+#[cfg(all(feature = "std", feature = "yaz0"))]
 #[test]
-fn yaz0_auto_decompress_and_child_views() {
+fn yaz0_borrowed_rejects_explicit_decompress_works() {
     let plain = build_doc_string(Endian::Little, "decompressed");
     let compressed = roead::yaz0::compress(&plain);
     assert!(compressed.starts_with(b"Yaz0"));
-    let borrowed = Byml::from_binary(&compressed).unwrap();
+
+    // The borrowed reader never allocates, so it rejects Yaz0 input.
+    assert!(matches!(
+        Byml::from_binary(&compressed),
+        Err(roead::Error::InvalidData(_))
+    ));
+
+    // Decompressing first and borrowing the result works.
+    let decompressed = roead::yaz0::decompress(&compressed).unwrap();
+    let borrowed = Byml::from_binary(&decompressed).unwrap();
     let m = match &borrowed {
         Byml::Map(m) => m,
         _ => panic!("expected map"),
@@ -487,9 +497,20 @@ fn yaz0_auto_decompress_and_child_views() {
     let (_k, v) = m.get_by_index(0).unwrap();
     assert_eq!(_k, "decompressed");
     assert_eq!(v.as_string().unwrap(), "decompressed");
-    // Child view remains valid within the document's lifetime.
+    // Child view remains valid for the input buffer's lifetime.
     let val = borrowed.as_map().unwrap().get("decompressed").unwrap();
     assert_eq!(val.as_string().unwrap(), "decompressed");
+
+    // The owned reader still auto-decompresses Yaz0 input.
+    #[cfg(feature = "alloc")]
+    {
+        let owned: OwnedByml = OwnedByml::from_binary(&compressed).unwrap();
+        let o = owned.as_map().unwrap();
+        assert_eq!(
+            o.get("decompressed").unwrap().as_string().unwrap(),
+            "decompressed"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1014,15 +1035,19 @@ fn borrowed_to_text_matches_owned_and_committed() {
 #[cfg(all(feature = "yaml", feature = "yaz0"))]
 #[test]
 fn borrowed_to_text_yaz0_owned_source_matches_committed() {
-    // A Yaz0-compressed ("Yaz0-owned") source decompresses into the same YAML.
+    // A Yaz0-compressed source decompresses into the same YAML. The borrowed
+    // reader rejects Yaz0 input, so decompress explicitly first; the owned
+    // reader auto-decompresses.
     let name = "LevelSensor";
     let plain = std::fs::read(format!("test/byml/{name}.byml")).unwrap();
     let committed = read_committed_yaml(name);
     let compressed = roead::yaz0::compress(&plain);
     assert!(compressed.starts_with(b"Yaz0"));
 
-    let borrowed = Byml::from_binary(&compressed).unwrap();
-    let owned: OwnedByml = OwnedByml::from_binary(&plain).unwrap();
+    assert!(Byml::from_binary(&compressed).is_err());
+    let decompressed = roead::yaz0::decompress(&compressed).unwrap();
+    let borrowed = Byml::from_binary(&decompressed).unwrap();
+    let owned: OwnedByml = OwnedByml::from_binary(&compressed).unwrap();
     assert_eq!(borrowed.to_text().into_bytes(), committed);
     assert_eq!(borrowed.to_text(), owned.to_text());
 }

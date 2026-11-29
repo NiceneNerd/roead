@@ -217,7 +217,10 @@ fn yaz0_direct_output_matches_committed() {
     let compressed = roead::yaz0::compress(&plain);
     assert!(compressed.starts_with(b"Yaz0"));
 
-    let borrowed = ParameterIO::from_binary(&compressed).unwrap();
+    // The borrowed reader rejects Yaz0 input, so decompress explicitly first.
+    assert!(ParameterIO::from_binary(&compressed).is_err());
+    let decompressed = roead::yaz0::decompress(&compressed).unwrap();
+    let borrowed = ParameterIO::from_binary(&decompressed).unwrap();
     let owned = OwnedParameterIO::from_binary(&plain).unwrap();
     assert_eq!(borrowed.to_text(), owned.to_text());
     assert_eq!(borrowed.to_text().as_bytes(), committed.as_slice());

@@ -27,9 +27,12 @@
 //! # }
 //! ```
 //!
-//! Under `std` and `yaz0`, compressed input is decompressed automatically and
-//! the decompressed buffer is kept alive by the document. Without `std`,
-//! decompress into your own buffer first and pass a slice.
+//! Yaz0-compressed input is rejected: decompress it first (`yaz0::decompress`
+//! with `std`, or `yaz0::decompress_into` with `alloc`) and pass the
+//! decompressed bytes. The owned `crate::byml::Byml::from_binary` still
+//! auto-decompresses. Keeping the borrowed reader allocation-free also makes
+//! every view `Send` and `Sync`, so borrowed documents can be shared across
+//! threads (e.g. with Rayon).
 //!
 //! ## Traversing Values
 //!
@@ -84,12 +87,9 @@
 //!
 //! ## Feature Notes
 //!
-//! The reader is available with the `byml` feature. `std` and `yaz0` add
-//! automatic decompression, and `alloc` adds `to_owned`. YAML output from
-//! borrowed views requires `std` and `yaml`.
-
-#[cfg(all(feature = "std", feature = "yaz0"))]
-use std::rc::Rc;
+//! The reader is available with the `byml` feature, works in `no_std` without
+//! an allocator, and only accepts uncompressed input. `alloc` adds `to_owned`.
+//! YAML output from borrowed views requires `std` and `yaml`.
 
 use num_traits::AsPrimitive;
 
@@ -137,22 +137,15 @@ const HEADER_LEN: usize = 0x10;
 // ---------------------------------------------------------------------------
 
 /// The backing storage for a borrowed document.
+///
+/// Borrowed readers only ever borrow the caller's buffer — never an owned
+/// copy — which keeps every view `Send` and `Sync` in all configurations.
 #[derive(Debug, Clone)]
-enum Source<'a> {
-    Borrowed(&'a [u8]),
-    /// Owned buffer held inside the document; used only for auto-decompressed
-    /// Yaz0 input under `std + yaz0`.
-    #[cfg(all(feature = "std", feature = "yaz0"))]
-    Owned(Rc<[u8]>),
-}
+struct Source<'a>(&'a [u8]);
 
 impl<'a> Source<'a> {
     fn bytes(&self) -> &[u8] {
-        match self {
-            Source::Borrowed(b) => b,
-            #[cfg(all(feature = "std", feature = "yaz0"))]
-            Source::Owned(b) => b.as_ref(),
-        }
+        self.0
     }
 }
 
@@ -2154,24 +2147,24 @@ fn align_count(count: usize) -> usize {
 impl<'a> Byml<'a> {
     /// Parses and eagerly validates a BYML document.
     ///
-    /// The input is borrowed directly, and uncompressed input is parsed without
-    /// allocating. Under `std` + `yaz0`, Yaz0-compressed input is decompressed
-    /// into a buffer owned by the returned value, so all child views stay valid
-    /// for `'a`.
+    /// The input is borrowed directly and parsed without allocating. Yaz0-
+    /// compressed input is rejected: decompress it first (e.g. with
+    /// `yaz0::decompress` under `std`, or `yaz0::decompress_into` under
+    /// `alloc`) and pass the decompressed bytes. The owned
+    /// `crate::byml::Byml::from_binary` auto-decompresses for you.
     pub fn from_binary(data: &'a [u8]) -> Result<Byml<'a>> {
         let source = Self::make_source(data)?;
         Self::from_source(source)
     }
 
     fn make_source(data: &'a [u8]) -> Result<Source<'a>> {
-        #[cfg(all(feature = "std", feature = "yaz0"))]
-        {
-            if data.starts_with(b"Yaz0") {
-                let decompressed = crate::yaz0::decompress(data)?;
-                return Ok(Source::Owned(Rc::from(decompressed.into_boxed_slice())));
-            }
+        if data.starts_with(b"Yaz0") {
+            return Err(Error::InvalidData(
+                "Yaz0-compressed input is not accepted by the borrowed reader: decompress it \
+                 first (yaz0::decompress with std, or yaz0::decompress_into with alloc)",
+            ));
         }
-        Ok(Source::Borrowed(data))
+        Ok(Source(data))
     }
 
     fn from_source(source: Source<'a>) -> Result<Byml<'a>> {

@@ -1582,12 +1582,17 @@ impl ParameterIO {
 
     /// Load a parameter archive from binary data.
     ///
-    /// **Note**: If and only if the `yaz0` feature is enabled, this function
-    /// automatically decompresses the data when necessary.
+    /// **Note**: If and only if the `alloc` and `yaz0` features are enabled,
+    /// this function automatically decompresses Yaz0-compressed data when
+    /// necessary.
     ///
     /// Delegates to the borrowed zero-copy reader and materializes the result
     /// into the owned model.
     pub fn from_binary(data: impl AsRef<[u8]>) -> Result<ParameterIO> {
-        Ok(super::borrow::ParameterIO::from_binary(data.as_ref())?.to_owned())
+        #[cfg(all(feature = "alloc", feature = "yaz0"))]
+        let data = crate::yaz0::decompress_if(data.as_ref());
+        #[cfg(not(all(feature = "alloc", feature = "yaz0")))]
+        let data = data.as_ref();
+        Ok(super::borrow::ParameterIO::from_binary(&data)?.to_owned())
     }
 }
