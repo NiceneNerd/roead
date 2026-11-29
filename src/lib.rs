@@ -64,7 +64,6 @@
 //! Source code: <https://github.com/NiceneNerd/roead>
 //!
 //! This project is licensed under GPLv3+. oead is licensed under GPLv2+.
-#![cfg_attr(all(doc, CHANNEL_NIGHTLY), feature(doc_auto_cfg))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 #![cfg_attr(not(feature = "std"), no_std)]
 #[cfg(feature = "alloc")]
