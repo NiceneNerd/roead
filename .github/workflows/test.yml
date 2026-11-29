@@ -83,6 +83,15 @@ jobs:
       run: cargo generate-lockfile
     - name: Check embedded targets
       run: cargo check --target thumbv7em-none-eabihf --locked ${{ matrix.features }}
+    - name: Check Nintendo Switch freestanding target (no_std)
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: nightly
+        components: rust-src
+      run: |
+        cargo check --target aarch64-nintendo-switch-freestanding --locked \
+          -Zbuild-std \
+          --no-default-features --features sarc
 
   no_std_consumer:
     runs-on: ubuntu-latest
@@ -99,6 +108,15 @@ jobs:
         RUSTFLAGS: -C panic=abort
     - name: Build external no_std consumer for embedded
       run: cargo build --target thumbv7em-none-eabihf --manifest-path tests/no_std_consumer/Cargo.toml
+    - name: Check external no_std consumer for Nintendo Switch
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: nightly
+        components: rust-src
+      run: |
+        cargo check --target aarch64-nintendo-switch-freestanding --locked \
+          -Zbuild-std \
+          --manifest-path tests/no_std_consumer/Cargo.toml
     - name: Check external no_std + alloc consumer
       run: cargo check --manifest-path tests/no_std_alloc_consumer/Cargo.toml
 
