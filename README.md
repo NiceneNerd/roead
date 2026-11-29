@@ -51,6 +51,7 @@ without `std`.
 - Owned BYML maps now use `hashbrown::HashMap` with `FxBuildHasher`; owned AAMP maps retain
   insertion-ordered `IndexMap` storage.
 - Edition 2024 and Rust 1.88 or later are required.
+- v2 now supports `no_std` and compiles on the `aarch64-nintendo-switch-freestanding` target
 
 ## Building from Source
 
