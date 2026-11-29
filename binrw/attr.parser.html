@@ -1,0 +1,54 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Attribute macro used to generate `parse_with` functions."><title>parser in binrw - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="binrw" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (6181cc4f0 2026-11-28)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"></head><body class="rustdoc attr"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">parser</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../binrw/index.html">binrw</a><span class="version">0.15.2</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">parser</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#attribute-options" title="Attribute options">Attribute options</a></li><li><a href="#function-parameters" title="Function parameters">Function parameters</a><ul><li><a href="#tuple-style-arguments" title="Tuple-style arguments">Tuple-style arguments</a></li><li><a href="#raw-arguments" title="Raw arguments">Raw arguments</a></li></ul></li><li><a href="#return-value" title="Return value">Return value</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="index.html">In crate binrw</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="index.html">binrw</a></div><h1>Attribute Macro <span class="attr">parser</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/binrw_derive/lib.rs.html#73">Source</a> </span></div><pre class="rust item-decl"><code>#[parser]</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Attribute macro used to generate
+<a href="docs/attribute/index.html#custom-parserswriters" title="mod binrw::docs::attribute"><code>parse_with</code></a> functions.</p>
+<p>Rust functions are transformed by this macro to match the binrw API.</p>
+<h2 id="attribute-options"><a class="doc-anchor" href="#attribute-options">§</a>Attribute options</h2>
+<ul>
+<li><code>#[parser(reader)]</code> or <code>#[parser(reader: $ident)]</code>: Exposes the write
+stream to the function. If no variable name is given, <code>reader</code> is used.</li>
+<li><code>#[parser(endian)]</code> or <code>#[parser(endian: $ident)]</code>: Exposes the endianness
+to the function. If no variable name is given, <code>endian</code> is used.</li>
+</ul>
+<p>Options are comma-separated.</p>
+<h2 id="function-parameters"><a class="doc-anchor" href="#function-parameters">§</a>Function parameters</h2>
+<p>Parameters are transformed into either
+<a href="docs/attribute/index.html#tuple-style-arguments" title="mod binrw::docs::attribute">tuple-style arguments</a> or
+<a href="docs/attribute/index.html#raw-arguments" title="mod binrw::docs::attribute">raw arguments</a> depending upon the function
+signature.</p>
+<h3 id="tuple-style-arguments"><a class="doc-anchor" href="#tuple-style-arguments">§</a>Tuple-style arguments</h3>
+<p>Use a normal function signature. The parameters in the signature will be
+converted to a tuple. For example:</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="attr">#[binrw::parser(reader: r, endian)]
+</span><span class="kw">fn </span>custom_parser(v0: u8, v1: i16) -&gt; binrw::BinResult&lt;()&gt; {
+    <span class="prelude-val">Ok</span>(())
+}</code></pre></div>
+<p>The transformed output for this function is:</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>binrw::{BinResult, Endian, io::{Read, Seek}};
+<span class="kw">fn </span>custom_parser&lt;R: Read + Seek&gt;(
+    r: <span class="kw-2">&amp;mut </span>R,
+    endian: Endian,
+    (v0, v1): (u8, i16)
+) -&gt; BinResult&lt;()&gt; {
+    <span class="prelude-val">Ok</span>(())
+}</code></pre></div><h3 id="raw-arguments"><a class="doc-anchor" href="#raw-arguments">§</a>Raw arguments</h3>
+<p>Use a <em>variadic</em> function signature with a single parameter. The name and
+type of the parameter will be used as the raw argument. For example:</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="attr">#[binrw::parser]
+</span><span class="kw">fn </span>custom_parser(args: ArgsType, <span class="kw">_</span>: ...) -&gt; binrw::BinResult&lt;()&gt; {
+    <span class="prelude-val">Ok</span>(())
+}</code></pre></div>
+<p>The transformed output for this function is:</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>binrw::{BinResult, Endian, io::{Read, Seek}};
+<span class="kw">fn </span>custom_parser&lt;R: Read + Seek&gt;(
+    <span class="kw">_</span>: <span class="kw-2">&amp;mut </span>R,
+    <span class="kw">_</span>: Endian,
+    args: ArgsType
+) -&gt; BinResult&lt;()&gt; {
+    <span class="prelude-val">Ok</span>(())
+}</code></pre></div><h2 id="return-value"><a class="doc-anchor" href="#return-value">§</a>Return value</h2>
+<p>The return value of a parser function must be <a href="type.BinResult.html" title="type binrw::BinResult"><code>BinResult&lt;T&gt;</code></a>,
+where <code>T</code> is the type of the object being parsed.</p>
+</div></details></section></div></main></body></html>

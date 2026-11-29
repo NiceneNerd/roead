@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Endian","Error"],"macro":[["array",1],["h",1],["lists",1],["map",1],["objs",1],["params",1]],"mod":["aamp","byml","sarc","types","yaz0"],"type":["Result"]};

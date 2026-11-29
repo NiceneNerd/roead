@@ -1,0 +1,92 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Type definitions and helpers for handling indirection within a file."><title>binrw::file_ptr - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="binrw" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (6181cc4f0 2026-11-28)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module file_ptr</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../binrw/index.html">binrw</a><span class="version">0.15.2</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module file_<wbr>ptr</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#best-practices" title="Best practices">Best practices</a><ul><li><a href="#using-parse_from_iter-to-read-an-offset-table" title="Using `parse_from_iter` to read an offset table">Using <code>parse_from_iter</code> to read an offset table</a></li><li><a href="#using-a-function-to-lazily-load-values" title="Using a function to lazily load values">Using a function to lazily load values</a></li></ul></li></ul><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#traits" title="Traits">Traits</a></li><li><a href="#functions" title="Functions">Functions</a></li><li><a href="#types" title="Type Aliases">Type Aliases</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="../index.html">In crate binrw</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">binrw</a></div><h1>Module <span>file_<wbr>ptr</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/binrw/file_ptr.rs.html#1-611">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Type definitions and helpers for handling indirection within a file.</p>
+<h2 id="best-practices"><a class="doc-anchor" href="#best-practices">§</a>Best practices</h2>
+<p>Indirections that are not collections (e.g. a single offset to a global file
+header) can use <code>FilePtr</code> to immediately read the offset and then parse the
+pointed-to value. However, using <code>FilePtr</code> inside a collection is
+inefficient because it seeks to and reads each pointed-to value immediately
+after the offset is read. In these cases, it is faster to read the offset
+table into a collection (e.g. <code>Vec&lt;u32&gt;</code>) and then either pass it to
+<a href="fn.parse_from_iter.html" title="fn binrw::file_ptr::parse_from_iter"><code>parse_from_iter</code></a> or write a function that is called to lazily load values
+as needed.</p>
+<h3 id="using-parse_from_iter-to-read-an-offset-table"><a class="doc-anchor" href="#using-parse_from_iter-to-read-an-offset-table">§</a>Using <code>parse_from_iter</code> to read an offset table</h3><h4 id="with-relative-offsets"><a class="doc-anchor" href="#with-relative-offsets">§</a>With relative offsets</h4>
+<p>In this example, the offsets in the offset table start counting from the
+beginning of the values section, and are in a random order.</p>
+<p>Since the values section exists immediately after the offset table, no
+seeking is required before reading the values.</p>
+<p>Since the offsets are in a random order, the position of the stream must be
+returned to a known state using <code>restore_position</code> on the values field.
+Then, <code>seek_before</code> is used on the next field to skip past the values data
+and continue reading the rest of the object.</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>binrw::file_ptr::parse_from_iter;
+
+<span class="attr">#[derive(BinRead)]
+#[br(big)]
+</span><span class="kw">struct </span>Object {
+    count: u16,
+    <span class="attr">#[br(args { count: count.into() })]
+    </span>offsets: Vec&lt;u16&gt;,
+    <span class="attr">#[br(parse_with = parse_from_iter(offsets.iter().copied()), restore_position)]
+    </span>values: Vec&lt;u8&gt;,
+    <span class="attr">#[br(seek_before(SeekFrom::Current(count.into())))]
+    </span>extra: u16,
+}
+</code></pre></div><h4 id="with-absolute-offsets"><a class="doc-anchor" href="#with-absolute-offsets">§</a>With absolute offsets</h4>
+<p>In this example, the offsets in the offset table start from the beginning of
+the file, and are in sequential order.</p>
+<p>Since the offsets start from the beginning of the file, it is necessary to
+use <code>seek_before</code> to reposition the stream to the beginning of the file
+before reading the values.</p>
+<p>Since the offsets are in order, no seeking is required after the values are
+read, since the stream will already be pointed at the end of the values
+section.</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>binrw::file_ptr::parse_from_iter;
+
+<span class="attr">#[derive(BinRead)]
+#[br(big)]
+</span><span class="kw">struct </span>Object {
+    count: u16,
+    <span class="attr">#[br(args { count: count.into() })]
+    </span>offsets: Vec&lt;u16&gt;,
+    <span class="attr">#[br(
+        parse_with = parse_from_iter(offsets.iter().copied()),
+        seek_before(SeekFrom::Start(<span class="number">0</span>))
+    )]
+    </span>values: Vec&lt;u8&gt;,
+    extra: u16,
+}
+</code></pre></div><h3 id="using-a-function-to-lazily-load-values"><a class="doc-anchor" href="#using-a-function-to-lazily-load-values">§</a>Using a function to lazily load values</h3>
+<p>In this example, only the offset table is parsed. Items pointed to by the
+offset table are loaded on demand from the original stream by passing it to
+<code>Object::get</code> along with the index of the desired item.</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code>
+<span class="attr">#[derive(BinRead)]
+#[br(big)]
+</span><span class="kw">struct </span>Item(u8);
+
+<span class="attr">#[derive(BinRead)]
+#[br(big, stream = s)]
+</span><span class="kw">struct </span>Object {
+    count: u16,
+    <span class="attr">#[br(args { count: count.into() })]
+    </span>offsets: Vec&lt;u16&gt;,
+    <span class="attr">#[br(try_calc = s.stream_position())]
+    </span>data_offset: u64,
+}
+
+<span class="kw">impl </span>Object {
+    <span class="kw">pub fn </span>get&lt;Reader&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, source: <span class="kw-2">&amp;mut </span>Reader, index: usize) -&gt; <span class="prelude-ty">Option</span>&lt;BinResult&lt;Item&gt;&gt;
+    <span class="kw">where </span>Reader: Read + Seek
+    {
+        <span class="self">self</span>.offsets.get(index).map(|offset| {
+            <span class="kw">let </span>offset = <span class="self">self</span>.data_offset + u64::from(<span class="kw-2">*</span>offset);
+            source.seek(SeekFrom::Start(offset))<span class="question-mark">?</span>;
+            Item::read(source)
+        })
+    }
+}
+</code></pre></div></div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.FilePtr.html" title="struct binrw::file_ptr::FilePtr">FilePtr</a></dt><dd>A wrapper type which represents a layer of indirection within a file.</dd><dt><a class="struct" href="struct.FilePtrArgs.html" title="struct binrw::file_ptr::FilePtrArgs">File<wbr>PtrArgs</a></dt><dd>Named arguments for the <a href="../trait.BinRead.html#tymethod.read_options" title="associated function binrw::BinRead::read_options"><code>BinRead::read_options()</code></a> implementation of <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a>.</dd><dt><a class="struct" href="struct.FilePtrArgsBuilder.html" title="struct binrw::file_ptr::FilePtrArgsBuilder">File<wbr>PtrArgs<wbr>Builder</a></dt><dd>A builder for <a href="struct.FilePtrArgs.html" title="struct binrw::file_ptr::FilePtrArgs"><code>FilePtrArgs</code></a> objects. Compatible with <a href="../macro.args.html" title="macro binrw::args"><code>binrw::args!</code></a>.</dd></dl><h2 id="traits" class="section-header">Traits<a href="#traits" class="anchor">§</a></h2><dl class="item-table"><dt><a class="trait" href="trait.IntoSeekFrom.html" title="trait binrw::file_ptr::IntoSeekFrom">Into<wbr>Seek<wbr>From</a></dt><dd>A trait to convert from an integer into <a href="../io/enum.SeekFrom.html#variant.Current" title="variant binrw::io::SeekFrom::Current"><code>SeekFrom::Current</code></a>.</dd></dl><h2 id="functions" class="section-header">Functions<a href="#functions" class="anchor">§</a></h2><dl class="item-table"><dt><a class="fn" href="fn.parse_from_iter.html" title="fn binrw::file_ptr::parse_from_iter">parse_<wbr>from_<wbr>iter</a></dt><dd>Creates a parser that reads a collection of values from an iterator of
+file offsets using the <a href="../trait.BinRead.html" title="trait binrw::BinRead"><code>BinRead</code></a> implementation of <code>Value</code>.</dd><dt><a class="fn" href="fn.parse_from_iter_with.html" title="fn binrw::file_ptr::parse_from_iter_with">parse_<wbr>from_<wbr>iter_<wbr>with</a></dt><dd>Creates a parser that reads a collection of values from an iterator of
+file offsets using the given <code>parser</code> function.</dd></dl><h2 id="types" class="section-header">Type Aliases<a href="#types" class="anchor">§</a></h2><dl class="item-table"><dt><a class="type" href="type.FilePtr8.html" title="type binrw::file_ptr::FilePtr8">File<wbr>Ptr8</a></dt><dd>A type alias for <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a> with 8-bit offsets.</dd><dt><a class="type" href="type.FilePtr16.html" title="type binrw::file_ptr::FilePtr16">File<wbr>Ptr16</a></dt><dd>A type alias for <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a> with 16-bit offsets.</dd><dt><a class="type" href="type.FilePtr32.html" title="type binrw::file_ptr::FilePtr32">File<wbr>Ptr32</a></dt><dd>A type alias for <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a> with 32-bit offsets.</dd><dt><a class="type" href="type.FilePtr64.html" title="type binrw::file_ptr::FilePtr64">File<wbr>Ptr64</a></dt><dd>A type alias for <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a> with 64-bit offsets.</dd><dt><a class="type" href="type.FilePtr128.html" title="type binrw::file_ptr::FilePtr128">File<wbr>Ptr128</a></dt><dd>A type alias for <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a> with 128-bit offsets.</dd><dt><a class="type" href="type.NonZeroFilePtr8.html" title="type binrw::file_ptr::NonZeroFilePtr8">NonZero<wbr>File<wbr>Ptr8</a></dt><dd>A type alias for <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a> with non-zero 8-bit offsets.</dd><dt><a class="type" href="type.NonZeroFilePtr16.html" title="type binrw::file_ptr::NonZeroFilePtr16">NonZero<wbr>File<wbr>Ptr16</a></dt><dd>A type alias for <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a> with non-zero 16-bit offsets.</dd><dt><a class="type" href="type.NonZeroFilePtr32.html" title="type binrw::file_ptr::NonZeroFilePtr32">NonZero<wbr>File<wbr>Ptr32</a></dt><dd>A type alias for <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a> with non-zero 32-bit offsets.</dd><dt><a class="type" href="type.NonZeroFilePtr64.html" title="type binrw::file_ptr::NonZeroFilePtr64">NonZero<wbr>File<wbr>Ptr64</a></dt><dd>A type alias for <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a> with non-zero 64-bit offsets.</dd><dt><a class="type" href="type.NonZeroFilePtr128.html" title="type binrw::file_ptr::NonZeroFilePtr128">NonZero<wbr>File<wbr>Ptr128</a></dt><dd>A type alias for <a href="../struct.FilePtr.html" title="struct binrw::FilePtr"><code>FilePtr</code></a> with non-zero 128-bit offsets.</dd></dl></section></div></main></body></html>

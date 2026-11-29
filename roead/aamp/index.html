@@ -1,0 +1,92 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Port of the `oead::aamp` module."><title>roead::aamp - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="roead" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (6181cc4f0 2026-11-28)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module aamp</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../roead/index.html">roead</a><span class="version">2.1.1</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module aamp</a></h2><h3><a href="#modules">Module Items</a></h3><ul class="block"><li><a href="#modules" title="Modules">Modules</a></li><li><a href="#macros" title="Macros">Macros</a></li><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#enums" title="Enums">Enums</a></li><li><a href="#constants" title="Constants">Constants</a></li><li><a href="#traits" title="Traits">Traits</a></li><li><a href="#functions" title="Functions">Functions</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="../index.html">In crate roead</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">roead</a></div><h1>Module <span>aamp</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/roead/aamp/mod.rs.html#1-391">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Port of the <code>oead::aamp</code> module.</p>
+<p>Only version 2, little endian and UTF-8 binary parameter archives are
+supported. All parameter types including buffers are supported.
+The YAML output is compatible with the pure Python aamp library.</p>
+<p>The main type is the owned <a href="struct.ParameterIO.html" title="struct roead::aamp::ParameterIO"><code>ParameterIO</code></a>, which will usually be
+constructed from binary data of a YAML document. Some sample usage:</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">let </span>data = std::fs::read(<span class="string">"test/aamp/Lizalfos.bphysics"</span>)<span class="question-mark">?</span>;
+<span class="kw">let </span>pio = ParameterIO::from_binary(<span class="kw-2">&amp;</span>data)<span class="question-mark">?</span>; <span class="comment">// Parse AAMP from binary data
+// A parameter IO is to an extent interchangeable with its root list.
+</span><span class="kw">for </span>(hash, list) <span class="kw">in </span>pio.lists().iter() {
+    <span class="comment">// Do stuff with lists
+</span>}
+<span class="kw">if let </span><span class="prelude-val">Some</span>(demo_obj) = pio.object(<span class="string">"DemoAIActionIdx"</span>) {
+    <span class="comment">// Access a parameter object
+    </span><span class="kw">for </span>(hash, parameter) <span class="kw">in </span>demo_obj.iter() {
+        <span class="comment">// Do stuff with parameters
+    </span>}
+}
+<span class="comment">// Dumps YAML representation to a String
+// let yaml_dump: String = pio.to_text();</span></code></pre></div>
+<p>A zero-copy borrowed reader is available as <a href="borrow/index.html" title="mod roead::aamp::borrow"><code>borrow</code></a> and works in
+<code>no_std</code> without <code>alloc</code>:</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">let </span>pio = ParameterIO::from_binary(data)<span class="question-mark">?</span>; <span class="comment">// zero-copy borrow of `data`
+</span><span class="kw">let </span>root = pio.param_root;
+<span class="kw">for </span>(hash, object) <span class="kw">in </span>root.objects().iter() {
+    <span class="comment">// ...
+</span>}</code></pre></div>
+<p>All parameter map structures (<a href="struct.ParameterObject.html" title="struct roead::aamp::ParameterObject"><code>ParameterObject</code></a>, <a href="struct.ParameterObjectMap.html" title="struct roead::aamp::ParameterObjectMap"><code>ParameterObjectMap</code></a>,
+<a href="struct.ParameterListMap.html" title="struct roead::aamp::ParameterListMap"><code>ParameterListMap</code></a>) can take either a name or a hash for key-based
+operations, and likewise can be indexed by the same. As usual, indexing into
+a non-existent key will panic.</p>
+<p>The <code>aamp</code> feature provides the borrowed zero-copy reader, which works in
+<code>no_std</code> without <code>alloc</code>. The owned <a href="struct.ParameterIO.html" title="struct roead::aamp::ParameterIO"><code>ParameterIO</code></a> model, parser and
+in-memory writer require <code>alloc</code>; streaming input and YAML output require
+<code>std</code>, and YAML output additionally requires the <code>yaml</code> feature. The
+borrowed and owned models share the <a href="struct.Name.html" title="struct roead::aamp::Name"><code>Name</code></a> hash type and the <a href="enum.Type.html" title="enum roead::aamp::Type"><code>Type</code></a>
+discriminants.</p>
+</div></details><h2 id="modules" class="section-header">Modules<a href="#modules" class="anchor">§</a></h2><dl class="item-table"><dt><a class="mod" href="borrow/index.html" title="mod roead::aamp::borrow">borrow</a></dt><dd>Borrowed AAMP reader.</dd></dl><h2 id="macros" class="section-header">Macros<a href="#macros" class="anchor">§</a></h2><dl class="item-table"><dt><a class="macro" href="macro.lists.html" title="macro roead::aamp::lists">lists</a></dt><dd>Convenience macro to construct a <a href="struct.ParameterListMap.html" title="struct roead::aamp::ParameterListMap"><code>ParameterListMap</code></a> with map literal
+syntax. Example:</dd><dt><a class="macro" href="macro.objs.html" title="macro roead::aamp::objs">objs</a></dt><dd>Convenience macro to construct a <a href="struct.ParameterObjectMap.html" title="struct roead::aamp::ParameterObjectMap"><code>ParameterObjectMap</code></a> with map literal
+syntax. Example:</dd><dt><a class="macro" href="macro.params.html" title="macro roead::aamp::params">params</a></dt><dd>Convenience macro to construct a <a href="struct.ParameterObject.html" title="struct roead::aamp::ParameterObject"><code>ParameterObject</code></a> with map literal syntax.
+Example:</dd></dl><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.Name.html" title="struct roead::aamp::Name">Name</a></dt><dd>Parameter structure name. This is a wrapper around a CRC32 hash.</dd><dt><a class="struct" href="struct.NameTable.html" title="struct roead::aamp::NameTable">Name<wbr>Table</a></dt><dd>A table of names that is used to recover original names in binary parameter
+archives which store only name hashes.</dd><dt><a class="struct" href="struct.ParameterIO.html" title="struct roead::aamp::ParameterIO">ParameterIO</a></dt><dd>Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+<a href="enum.Parameter.html" title="enum roead::aamp::Parameter"><code>Parameter</code></a> IO. This is the root parameter list and the only structure
+that can be serialized to or deserialized from a binary parameter archive.</dd><dt><a class="struct" href="struct.ParameterList.html" title="struct roead::aamp::ParameterList">Parameter<wbr>List</a></dt><dd>Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+<a href="enum.Parameter.html" title="enum roead::aamp::Parameter"><code>Parameter</code></a> list. This is essentially a dictionary of parameter objects
+and a dictionary of parameter lists.</dd><dt><a class="struct" href="struct.ParameterListMap.html" title="struct roead::aamp::ParameterListMap">Parameter<wbr>List<wbr>Map</a></dt><dd>Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Newtype map of parameter lists.</dd><dt><a class="struct" href="struct.ParameterObject.html" title="struct roead::aamp::ParameterObject">Parameter<wbr>Object</a></dt><dd>Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+<a href="enum.Parameter.html" title="enum roead::aamp::Parameter"><code>Parameter</code></a> object. This is essentially a dictionary of parameters.</dd><dt><a class="struct" href="struct.ParameterObjectMap.html" title="struct roead::aamp::ParameterObjectMap">Parameter<wbr>Object<wbr>Map</a></dt><dd>Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Newtype map of parameter objects.</dd></dl><h2 id="enums" class="section-header">Enums<a href="#enums" class="anchor">§</a></h2><dl class="item-table"><dt><a class="enum" href="enum.NameRef.html" title="enum roead::aamp::NameRef">NameRef</a></dt><dd>A resolved AAMP name.</dd><dt><a class="enum" href="enum.Parameter.html" title="enum roead::aamp::Parameter">Parameter</a></dt><dd>Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Parameter.</dd><dt><a class="enum" href="enum.Type.html" title="enum roead::aamp::Type">Type</a></dt><dd>AAMP parameter type ID, matching the on-disk discriminant (0-20) and the
+owned <a href="enum.Parameter.html" title="enum roead::aamp::Parameter"><code>crate::aamp::Parameter</code></a> variants.</dd></dl><h2 id="constants" class="section-header">Constants<a href="#constants" class="anchor">§</a></h2><dl class="item-table"><dt><a class="constant" href="constant.ROOT_KEY.html" title="constant roead::aamp::ROOT_KEY">ROOT_<wbr>KEY</a></dt><dd>The root list’s name hash: <code>"param_root"</code>.</dd></dl><h2 id="traits" class="section-header">Traits<a href="#traits" class="anchor">§</a></h2><dl class="item-table"><dt><a class="trait" href="trait.ParameterListing.html" title="trait roead::aamp::ParameterListing">Parameter<wbr>Listing</a></dt><dd>Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Re-export the owned model so it is reachable as <code>roead::aamp::*</code> (the
+<code>owned</code> module itself is private).
+Trait abstracting over <a href="struct.ParameterList.html" title="struct roead::aamp::ParameterList"><code>ParameterList</code></a> and <a href="struct.ParameterIO.html" title="struct roead::aamp::ParameterIO"><code>ParameterIO</code></a>. Useful since
+a parameter IO is all but interchangeable with the root list.</dd></dl><h2 id="functions" class="section-header">Functions<a href="#functions" class="anchor">§</a></h2><dl class="item-table"><dt><a class="fn" href="fn.get_default_name_table.html" title="fn roead::aamp::get_default_name_table">get_<wbr>default_<wbr>name_<wbr>table</a></dt><dd>Returns the default instance of the name table, which is automatically
+populated with Breath of the Wild strings. It is initialised on first use
+and has interior mutability.</dd><dt><a class="fn" href="fn.hash_name.html" title="fn roead::aamp::hash_name">hash_<wbr>name</a></dt><dd>CRC hash function matching that used in BOTW.</dd></dl></section></div></main></body></html>

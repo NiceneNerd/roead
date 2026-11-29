@@ -1,0 +1,47 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Derive macro generating an impl of the trait [`NamedArgs`]."><title>NamedArgs in binrw - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="binrw" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (6181cc4f0 2026-11-28)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"></head><body class="rustdoc derive"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">NamedArgs</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../binrw/index.html">binrw</a><span class="version">0.15.2</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Named<wbr>Args</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#field-options" title="Field options">Field options</a></li><li><a href="#examples" title="Examples">Examples</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="index.html">In crate binrw</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="index.html">binrw</a></div><h1>Derive Macro <span class="derive">Named<wbr>Args</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/binrw_derive/lib.rs.html#67">Source</a> </span></div><pre class="rust item-decl"><code>#[derive(NamedArgs)]
+{
+    <span class="comment">// Attributes available to this derive:</span>
+    #[named_args]
+}
+</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Derive macro generating an impl of the trait <a href="trait.NamedArgs.html" title="trait binrw::NamedArgs"><code>NamedArgs</code></a>.</p>
+<p>The use cases for this macro are:</p>
+<ol>
+<li>When manually implementing <a href="trait.BinRead.html" title="trait binrw::BinRead"><code>BinRead</code></a> or <a href="trait.BinWrite.html" title="trait binrw::BinWrite"><code>BinWrite</code></a> on a type where
+named arguments are desired.</li>
+<li>When creating a
+<a href="docs/attribute/index.html#custom-parserswriters" title="mod binrw::docs::attribute">custom parser or writer</a>
+where named arguments are desired.</li>
+<li>When a named arguments type should be shared by several different types
+(e.g. by using <a href="docs/attribute/index.html#raw-arguments" title="mod binrw::docs::attribute"><code>import_raw</code></a> on
+derived types, and by assigning the type to <a href="trait.BinRead.html#associatedtype.Args" title="associated type binrw::BinRead::Args"><code>BinRead::Args</code></a> or
+<a href="trait.BinWrite.html#associatedtype.Args" title="associated type binrw::BinWrite::Args"><code>BinWrite::Args</code></a> in manual implementations).</li>
+</ol>
+<h2 id="field-options"><a class="doc-anchor" href="#field-options">§</a>Field options</h2>
+<ul>
+<li><code>#[named_args(default = $expr)]</code>: Sets the default value for a field.</li>
+</ul>
+<h2 id="examples"><a class="doc-anchor" href="#examples">§</a>Examples</h2>
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>binrw::{args, binread, BinRead, NamedArgs};
+<span class="attr">#[derive(Clone, NamedArgs)]
+</span><span class="kw">struct </span>GlobalArgs&lt;Inner&gt; {
+    <span class="attr">#[named_args(default = <span class="number">1</span>)]
+    </span>version: i16,
+    inner: Inner,
+}
+
+<span class="attr">#[binread]
+#[br(import_raw(args: GlobalArgs&lt;T::Args&lt;<span class="lifetime">'_</span>&gt;&gt;))]
+</span><span class="kw">struct </span>Container&lt;T&gt;
+<span class="kw">where
+    </span>T: BinRead + <span class="lifetime">'static</span>,
+    <span class="kw">for</span>&lt;<span class="lifetime">'a</span>&gt; T::Args&lt;<span class="lifetime">'a</span>&gt;: Clone,
+{
+    <span class="attr">#[br(temp, <span class="kw">if</span>(args.version &gt; <span class="number">1</span>, <span class="number">16</span>))]
+    </span>count: u16,
+    <span class="attr">#[br(args {
+        count: count.into(),
+        inner: args.inner
+    })]
+    </span>items: Vec&lt;T&gt;,
+}
+</code></pre></div></div></details></section></div></main></body></html>

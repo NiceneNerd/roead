@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["COMPRESS_HEAD_LEN","COMPRESS_PREV_LEN","COMPRESS_SCRATCH_U32_LEN"],"fn":["compress","compress_bound","compress_if","compress_into","compress_into_with_options","compress_with_options","decompress","decompress_if","decompress_into","decompress_unchecked","decompressed_size","get_header"],"struct":["CompressOptions","CompressScratch","Header"]};

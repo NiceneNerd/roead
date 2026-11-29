@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ROOT_KEY"],"enum":["NameRef","Parameter","Type"],"fn":["get_default_name_table","hash_name"],"macro":[["lists",1],["objs",1],["params",1]],"mod":["borrow"],"struct":["Name","NameTable","ParameterIO","ParameterList","ParameterListMap","ParameterObject","ParameterObjectMap"],"trait":["ParameterListing"]};
