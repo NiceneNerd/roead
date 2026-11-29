@@ -5,18 +5,18 @@ All notable changes to roead will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-11-28
 
-This release is a big one: roead's internals have been rewritten from the ground up
-in pure Rust, with native `ryml` YAML support and zero-copy readers for AAMP, BYML,
-and SARC that work without the standard library.
+This release catches up on things I've wanted to do for a long time: port the Yaz0
+features to pure Rust, add zero copy parsers for AAMP and BYML, and properly support
+`no_std` (specifically working on target `aarch64-nintendo-switch-freestanding` for
+Switch support). Along the way, several other things have been improved.
 
 **Added**
 
-- Zero-copy, `no_std`-compatible borrowed readers for AAMP, BYML, and SARC, which
-  borrow all payloads from the input buffer and work with zero features
+- Zero-copy, `no_std`-compatible borrowed readers for AAMP and BYML
 - SARC now accepts owned `Vec<u8>` and `Cow<[u8]>` input with `alloc`, including
-  automatic Yaz0 decompression with `alloc + yaz0` — no `std` required
+  automatic Yaz0 decompression with `alloc + yaz0`, even in `no_std`
 - AAMP name algorithm rewritten to be much, much faster
 - `NameTable::get_name` and `iter_by_name` now return `NameRef`
 
@@ -25,9 +25,7 @@ and SARC that work without the standard library.
 - Updated to edition 2024 and MSRV 1.88
 - Ported `yaz0` from C++ to Rust
 - Migrated YAML parsing and emission to the native Rust `ryml` 0.4 crate, eliminating
-  the C++/`cxx` build requirement. Emission now omits unnecessary scalar quotes, and
-  parsing rejects some malformed YAML that was previously tolerated. Quoted mapping
-  keys no longer cause unquoted numeric values to be parsed as strings
+  the C++/`cxx` build requirement. Some tiny changes come with this to string quoting.
 - Split core, `alloc`, and `std` feature levels. Owned BYML construction macros and
   string indexing are available in `no_std + alloc` configurations
 - Owned BYML maps now use `hashbrown::HashMap` with `FxBuildHasher`
