@@ -88,6 +88,7 @@ jobs:
       with:
         toolchain: nightly
         components: rust-src
+    - name: Run Nintendo Switch freestanding check
       run: |
         cargo check --target aarch64-nintendo-switch-freestanding --locked \
           -Zbuild-std \
@@ -113,6 +114,7 @@ jobs:
       with:
         toolchain: nightly
         components: rust-src
+    - name: Run Nintendo Switch freestanding check
       run: |
         cargo check --target aarch64-nintendo-switch-freestanding --locked \
           -Zbuild-std \
