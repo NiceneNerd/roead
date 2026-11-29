@@ -233,7 +233,7 @@ impl<'a> Str<'a> {
     pub fn as_str(&self) -> Result<&str> {
         let bytes = self.source.bytes();
         let bytes = crate::util::slice(bytes, self.offset, self.len)
-            .ok_or_else(|| Error::InsufficientData(self.offset, bytes.len()))?;
+            .ok_or(Error::InsufficientData(self.offset, bytes.len()))?;
         core::str::from_utf8(bytes).map_err(Error::InvalidUtf8)
     }
 
@@ -241,7 +241,7 @@ impl<'a> Str<'a> {
     pub fn as_bytes(&self) -> Result<&[u8]> {
         let bytes = self.source.bytes();
         crate::util::slice(bytes, self.offset, self.len)
-            .ok_or_else(|| Error::InsufficientData(self.offset, bytes.len()))
+            .ok_or(Error::InsufficientData(self.offset, bytes.len()))
     }
 }
 
@@ -266,7 +266,7 @@ impl<'a> Bytes<'a> {
     pub fn as_bytes(&self) -> Result<&[u8]> {
         let bytes = self.source.bytes();
         crate::util::slice(bytes, self.offset, self.len)
-            .ok_or_else(|| Error::InsufficientData(self.offset, bytes.len()))
+            .ok_or(Error::InsufficientData(self.offset, bytes.len()))
     }
 }
 
@@ -855,7 +855,7 @@ impl<'a> Map<'a> {
         let string_table = StringTable::new(reader);
         let s = string_table
             .get(self.hash_key_table_offset, key_index as usize)
-            .ok_or_else(|| Error::InvalidData("String offset not monotonic"))?;
+            .ok_or(Error::InvalidData("String offset not monotonic"))?;
         Ok(Str::new(self.source.clone(), s.offset, s.len))
     }
 
@@ -1849,12 +1849,12 @@ impl<'a> NodeReader<'a> {
         let string_table = StringTable::new(reader);
         let entry = string_table
             .get(self.hash_key_table_offset, index as usize)
-            .ok_or_else(|| Error::InvalidData("Hash key offset not monotonic"))?;
+            .ok_or(Error::InvalidData("Hash key offset not monotonic"))?;
         let bytes = self.source.bytes();
         let _ = core::str::from_utf8(
             bytes
                 .get(entry.offset..entry.offset + entry.len)
-                .ok_or_else(|| Error::InsufficientData(entry.offset, bytes.len()))?,
+                .ok_or(Error::InsufficientData(entry.offset, bytes.len()))?,
         )
         .map_err(Error::InvalidUtf8)?;
         Ok(Str::new(self.source.clone(), entry.offset, entry.len))
@@ -1881,12 +1881,12 @@ impl<'a> NodeReader<'a> {
         let string_table = StringTable::new(reader);
         let entry = string_table
             .get(self.string_table_offset, index as usize)
-            .ok_or_else(|| Error::InvalidData("String offset not monotonic"))?;
+            .ok_or(Error::InvalidData("String offset not monotonic"))?;
         let bytes = self.source.bytes();
         let _ = core::str::from_utf8(
             bytes
                 .get(entry.offset..entry.offset + entry.len)
-                .ok_or_else(|| Error::InsufficientData(entry.offset, bytes.len()))?,
+                .ok_or(Error::InsufficientData(entry.offset, bytes.len()))?,
         )
         .map_err(Error::InvalidUtf8)?;
         Ok(Str::new(self.source.clone(), entry.offset, entry.len))
@@ -1902,7 +1902,7 @@ impl<'a> NodeReader<'a> {
         let data_len = reader.read_u32(offset)? as usize;
         let end = offset
             .checked_add(4)
-            .ok_or_else(|| Error::InsufficientData(offset, data_len))?;
+            .ok_or(Error::InsufficientData(offset, data_len))?;
         reader.slice(end, data_len)?;
         Ok(Byml::BinaryData(Bytes::new(
             self.source.clone(),
@@ -1916,11 +1916,11 @@ impl<'a> NodeReader<'a> {
         let data_len = reader.read_u32(offset)? as usize;
         let off4 = offset
             .checked_add(4)
-            .ok_or_else(|| Error::InsufficientData(offset, data_len))?;
+            .ok_or(Error::InsufficientData(offset, data_len))?;
         let _unknown = reader.read_u32(off4)?;
         let end = offset
             .checked_add(8)
-            .ok_or_else(|| Error::InsufficientData(offset, data_len))?;
+            .ok_or(Error::InsufficientData(offset, data_len))?;
         reader.slice(end, data_len)?;
         Ok(Byml::FileData(Bytes::new(
             self.source.clone(),
@@ -1939,23 +1939,23 @@ impl<'a> NodeReader<'a> {
         let size = reader.read_u24(
             offset
                 .checked_add(1)
-                .ok_or_else(|| Error::InsufficientData(offset, data_len))?,
+                .ok_or(Error::InsufficientData(offset, data_len))?,
         )? as usize;
         let types_offset = offset
             .checked_add(4)
-            .ok_or_else(|| Error::InsufficientData(offset, data_len))?;
+            .ok_or(Error::InsufficientData(offset, data_len))?;
         let types = reader.slice(types_offset, size)?;
 
         let padded = align_count(size);
         let values_offset = types_offset
             .checked_add(padded)
-            .ok_or_else(|| Error::InsufficientData(offset, data_len))?;
+            .ok_or(Error::InsufficientData(offset, data_len))?;
         let values = reader.slice(values_offset, 4 * size)?;
 
         let child_depth = self
             .depth
             .checked_sub(1)
-            .ok_or_else(|| Error::InvalidData("BYML nesting too deep"))?;
+            .ok_or(Error::InvalidData("BYML nesting too deep"))?;
         #[allow(clippy::chunks_exact_to_as_chunks)]
         for (&tag, raw_bytes) in types.iter().zip(values.chunks_exact(4)) {
             let raw_bytes: [u8; 4] = raw_bytes
@@ -1989,7 +1989,7 @@ impl<'a> NodeReader<'a> {
         let size = reader.read_u24(offset + 1)? as usize;
         let entries_offset = offset
             .checked_add(4)
-            .ok_or_else(|| Error::InsufficientData(offset, data_len))?;
+            .ok_or(Error::InsufficientData(offset, data_len))?;
         reader.slice(entries_offset, 8 * size)?;
 
         let mut sorted = true;
@@ -1997,7 +1997,7 @@ impl<'a> NodeReader<'a> {
         let child_depth = self
             .depth
             .checked_sub(1)
-            .ok_or_else(|| Error::InvalidData("BYML nesting too deep"))?;
+            .ok_or(Error::InvalidData("BYML nesting too deep"))?;
         for i in 0..size {
             let entry = entries_offset + 8 * i;
             let key_index = reader.read_u24(entry)?;
@@ -2051,17 +2051,17 @@ impl<'a> NodeReader<'a> {
         let size = reader.read_u24(offset + 1)? as usize;
         let entries_offset = offset
             .checked_add(4)
-            .ok_or_else(|| Error::InsufficientData(offset, data_len))?;
+            .ok_or(Error::InsufficientData(offset, data_len))?;
         let types_offset = entries_offset
             .checked_add(8 * size)
-            .ok_or_else(|| Error::InsufficientData(offset, data_len))?;
+            .ok_or(Error::InsufficientData(offset, data_len))?;
         reader.slice(entries_offset, 8 * size)?;
         reader.slice(types_offset, size)?;
 
         let child_depth = self
             .depth
             .checked_sub(1)
-            .ok_or_else(|| Error::InvalidData("BYML nesting too deep"))?;
+            .ok_or(Error::InvalidData("BYML nesting too deep"))?;
         for i in 0..size {
             let entry = entries_offset + 8 * i;
             let hash = reader.read_u32(entry)?;
@@ -2102,17 +2102,17 @@ impl<'a> NodeReader<'a> {
         let size = reader.read_u24(offset + 1)? as usize;
         let entries_offset = offset
             .checked_add(4)
-            .ok_or_else(|| Error::InsufficientData(offset, data_len))?;
+            .ok_or(Error::InsufficientData(offset, data_len))?;
         let types_offset = entries_offset
             .checked_add(12 * size)
-            .ok_or_else(|| Error::InsufficientData(offset, data_len))?;
+            .ok_or(Error::InsufficientData(offset, data_len))?;
         reader.slice(entries_offset, 12 * size)?;
         reader.slice(types_offset, size)?;
 
         let child_depth = self
             .depth
             .checked_sub(1)
-            .ok_or_else(|| Error::InvalidData("BYML nesting too deep"))?;
+            .ok_or(Error::InvalidData("BYML nesting too deep"))?;
         for i in 0..size {
             let entry = entries_offset + 12 * i;
             let raw = reader.read_u32(entry)?;
@@ -2268,18 +2268,18 @@ impl<'a> Byml<'a> {
         let count = reader.read_u24(
             table_start
                 .checked_add(1)
-                .ok_or_else(|| Error::InsufficientData(table_start, data_len))?,
+                .ok_or(Error::InsufficientData(table_start, data_len))?,
         )? as usize;
         // Offsets array: count+1 u32 entries at table_start + 4 .. table_start + 4 + 4*(count+1)
         let offsets_end = table_start
             .checked_add(4)
             .and_then(|v| v.checked_add(4usize.saturating_mul(count + 1)))
-            .ok_or_else(|| Error::InsufficientData(table_start, data_len))?;
+            .ok_or(Error::InsufficientData(table_start, data_len))?;
         let slice_len = offsets_end.saturating_sub(table_start);
         reader.slice(
             table_start
                 .checked_add(4)
-                .ok_or_else(|| Error::InsufficientData(table_start, data_len))?,
+                .ok_or(Error::InsufficientData(table_start, data_len))?,
             slice_len,
         )?;
 
@@ -2288,10 +2288,10 @@ impl<'a> Byml<'a> {
             let off_offset = table_start
                 .checked_add(4)
                 .and_then(|v| v.checked_add(4usize.saturating_mul(i)))
-                .ok_or_else(|| Error::InsufficientData(table_start, data_len))?;
+                .ok_or(Error::InsufficientData(table_start, data_len))?;
             let next_off_offset = off_offset
                 .checked_add(4)
-                .ok_or_else(|| Error::InsufficientData(table_start, data_len))?;
+                .ok_or(Error::InsufficientData(table_start, data_len))?;
             let offset = reader.read_u32(off_offset)? as usize;
             let next = reader.read_u32(next_off_offset)? as usize;
             // Monotonic non-decreasing offsets.
@@ -2303,10 +2303,10 @@ impl<'a> Byml<'a> {
             prev_offset = Some(offset as u32);
             let len = next
                 .checked_sub(offset)
-                .ok_or_else(|| Error::InvalidData("String table offset range underflows"))?;
+                .ok_or(Error::InvalidData("String table offset range underflows"))?;
             let abs_offset = table_start
                 .checked_add(offset)
-                .ok_or_else(|| Error::InsufficientData(table_start, data_len))?;
+                .ok_or(Error::InsufficientData(table_start, data_len))?;
             if abs_offset
                 .checked_add(len)
                 .map(|e| e > data_len)
@@ -2325,7 +2325,7 @@ impl<'a> Byml<'a> {
                     core::str::from_utf8(
                         bytes
                             .get(abs_offset..end)
-                            .ok_or_else(|| Error::InsufficientData(abs_offset, data_len))?,
+                            .ok_or(Error::InsufficientData(abs_offset, data_len))?,
                     )
                     .map_err(Error::InvalidUtf8)?;
                     break;

@@ -155,7 +155,7 @@ impl<'a> Source<'a> {
     fn slice(&self, offset: usize, len: usize) -> Result<&[u8]> {
         let end = offset
             .checked_add(len)
-            .ok_or_else(|| Error::InvalidData("slice offset overflow"))?;
+            .ok_or(Error::InvalidData("slice offset overflow"))?;
         if end > self.limit() {
             return Err(Error::InvalidOffset {
                 offset: end,
@@ -223,7 +223,7 @@ impl<'a> Reader<'a> {
             if bytes[end] == 0 {
                 let len = end
                     .checked_sub(offset)
-                    .ok_or_else(|| Error::InvalidData("string length overflow"))?;
+                    .ok_or(Error::InvalidData("string length overflow"))?;
                 core::str::from_utf8(&bytes[offset..end]).map_err(Error::InvalidUtf8)?;
                 return Ok(len);
             }
@@ -912,7 +912,7 @@ impl<'a> Parameter<'a> {
         let name = Name(reader.read_u32(offset)?);
         let type_offset = offset
             .checked_add(4)
-            .ok_or_else(|| Error::InvalidData("parameter record offset overflow"))?;
+            .ok_or(Error::InvalidData("parameter record offset overflow"))?;
         let offset_and_type = reader.read_u32(type_offset)?;
         let type_id = (offset_and_type >> 24) as u8;
         let type_ = Type::try_from(type_id)?;
@@ -921,13 +921,13 @@ impl<'a> Parameter<'a> {
             .checked_add(
                 word_payload_offset
                     .checked_mul(4)
-                    .ok_or_else(|| Error::InvalidData("parameter payload offset overflow"))?,
+                    .ok_or(Error::InvalidData("parameter payload offset overflow"))?,
             )
-            .ok_or_else(|| Error::InvalidData("parameter payload offset overflow"))?;
+            .ok_or(Error::InvalidData("parameter payload offset overflow"))?;
         let at = |n: usize| {
             payload_offset
                 .checked_add(n)
-                .ok_or_else(|| Error::InvalidData("parameter payload offset overflow"))
+                .ok_or(Error::InvalidData("parameter payload offset overflow"))
         };
         let value = match type_ {
             Type::Bool => Parameter::Bool(reader.read_u32(payload_offset)? != 0),
@@ -1006,11 +1006,11 @@ impl<'a> Parameter<'a> {
             Type::BufferInt | Type::BufferF32 | Type::BufferU32 => {
                 let count_offset = payload_offset
                     .checked_sub(4)
-                    .ok_or_else(|| Error::InvalidData("buffer count prefix out of range"))?;
+                    .ok_or(Error::InvalidData("buffer count prefix out of range"))?;
                 let count = reader.read_u32(count_offset)? as usize;
                 let byte_len = count
                     .checked_mul(4)
-                    .ok_or_else(|| Error::InvalidData("buffer byte length overflow"))?;
+                    .ok_or(Error::InvalidData("buffer byte length overflow"))?;
                 reader.slice(payload_offset, byte_len)?;
                 match type_ {
                     Type::BufferInt => {
@@ -1028,7 +1028,7 @@ impl<'a> Parameter<'a> {
             Type::BufferBinary => {
                 let count_offset = payload_offset
                     .checked_sub(4)
-                    .ok_or_else(|| Error::InvalidData("buffer count prefix out of range"))?;
+                    .ok_or(Error::InvalidData("buffer count prefix out of range"))?;
                 let count = reader.read_u32(count_offset)? as usize;
                 reader.slice(payload_offset, count)?;
                 Parameter::BufferBinary(Bytes::new(source.clone(), payload_offset, count))
@@ -1124,7 +1124,7 @@ impl<'a> ParameterObject<'a> {
         let _ = ctx.reader.read_u32(offset)?;
         let combined_offset = offset
             .checked_add(4)
-            .ok_or_else(|| Error::InvalidData("object record offset overflow"))?;
+            .ok_or(Error::InvalidData("object record offset overflow"))?;
         let combined = ctx.reader.read_u32(combined_offset)? as usize;
         let params_word_offset = combined & 0xFFFF;
         let param_count = combined >> 16;
@@ -1132,16 +1132,16 @@ impl<'a> ParameterObject<'a> {
             .checked_add(
                 params_word_offset
                     .checked_mul(4)
-                    .ok_or_else(|| Error::InvalidData("object params offset overflow"))?,
+                    .ok_or(Error::InvalidData("object params offset overflow"))?,
             )
-            .ok_or_else(|| Error::InvalidData("object params offset overflow"))?;
+            .ok_or(Error::InvalidData("object params offset overflow"))?;
         let params_end = params_offset
             .checked_add(
                 param_count
                     .checked_mul(8)
-                    .ok_or_else(|| Error::InvalidData("object params range overflow"))?,
+                    .ok_or(Error::InvalidData("object params range overflow"))?,
             )
-            .ok_or_else(|| Error::InvalidData("object params range overflow"))?;
+            .ok_or(Error::InvalidData("object params range overflow"))?;
         if params_end > ctx.reader.limit() {
             return Err(Error::InvalidOffset {
                 offset: params_end,
@@ -1590,10 +1590,10 @@ impl<'a> ParameterList<'a> {
         let _ = _name;
         let lists_offset = offset
             .checked_add(4)
-            .ok_or_else(|| Error::InvalidData("list record offset overflow"))?;
+            .ok_or(Error::InvalidData("list record offset overflow"))?;
         let objects_offset = offset
             .checked_add(8)
-            .ok_or_else(|| Error::InvalidData("list record offset overflow"))?;
+            .ok_or(Error::InvalidData("list record offset overflow"))?;
         let lists_combined = ctx.reader.read_u32(lists_offset)? as usize;
         let objects_combined = ctx.reader.read_u32(objects_offset)? as usize;
         let lists_word_offset = lists_combined & 0xFFFF;
@@ -1604,16 +1604,16 @@ impl<'a> ParameterList<'a> {
             .checked_add(
                 lists_word_offset
                     .checked_mul(4)
-                    .ok_or_else(|| Error::InvalidData("list lists offset overflow"))?,
+                    .ok_or(Error::InvalidData("list lists offset overflow"))?,
             )
-            .ok_or_else(|| Error::InvalidData("list lists offset overflow"))?;
+            .ok_or(Error::InvalidData("list lists offset overflow"))?;
         let lists_end = lists_table
             .checked_add(
                 list_count
                     .checked_mul(12)
-                    .ok_or_else(|| Error::InvalidData("list lists range overflow"))?,
+                    .ok_or(Error::InvalidData("list lists range overflow"))?,
             )
-            .ok_or_else(|| Error::InvalidData("list lists range overflow"))?;
+            .ok_or(Error::InvalidData("list lists range overflow"))?;
         if lists_end > ctx.reader.limit() {
             return Err(Error::InvalidOffset {
                 offset: lists_end,
@@ -1624,16 +1624,16 @@ impl<'a> ParameterList<'a> {
             .checked_add(
                 objects_word_offset
                     .checked_mul(4)
-                    .ok_or_else(|| Error::InvalidData("list objects offset overflow"))?,
+                    .ok_or(Error::InvalidData("list objects offset overflow"))?,
             )
-            .ok_or_else(|| Error::InvalidData("list objects offset overflow"))?;
+            .ok_or(Error::InvalidData("list objects offset overflow"))?;
         let objects_end = objects_table
             .checked_add(
                 object_count
                     .checked_mul(8)
-                    .ok_or_else(|| Error::InvalidData("list objects range overflow"))?,
+                    .ok_or(Error::InvalidData("list objects range overflow"))?,
             )
-            .ok_or_else(|| Error::InvalidData("list objects range overflow"))?;
+            .ok_or(Error::InvalidData("list objects range overflow"))?;
         if objects_end > ctx.reader.limit() {
             return Err(Error::InvalidOffset {
                 offset: objects_end,
@@ -1646,9 +1646,9 @@ impl<'a> ParameterList<'a> {
             let record = lists_table
                 .checked_add(
                     i.checked_mul(12)
-                        .ok_or_else(|| Error::InvalidData("list lists range overflow"))?,
+                        .ok_or(Error::InvalidData("list lists range overflow"))?,
                 )
-                .ok_or_else(|| Error::InvalidData("list lists range overflow"))?;
+                .ok_or(Error::InvalidData("list lists range overflow"))?;
             let saved_depth = ctx.depth;
             ctx.depth = child_depth;
             ParameterList::from_record(ctx, record)?;
@@ -1658,9 +1658,9 @@ impl<'a> ParameterList<'a> {
             let record = objects_table
                 .checked_add(
                     i.checked_mul(8)
-                        .ok_or_else(|| Error::InvalidData("list objects range overflow"))?,
+                        .ok_or(Error::InvalidData("list objects range overflow"))?,
                 )
-                .ok_or_else(|| Error::InvalidData("list objects range overflow"))?;
+                .ok_or(Error::InvalidData("list objects range overflow"))?;
             ParameterObject::from_record(ctx, record)?;
         }
         Ok(ParameterList::new(
@@ -1822,7 +1822,7 @@ impl<'a> ParameterIO<'a> {
         let reader = Reader::new(source);
         let root_abs = 0x30_usize
             .checked_add(pio_offset)
-            .ok_or_else(|| Error::InvalidData("pio offset overflow"))?;
+            .ok_or(Error::InvalidData("pio offset overflow"))?;
         if root_abs >= limit {
             return Err(Error::InvalidOffset {
                 offset: root_abs,

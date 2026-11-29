@@ -62,6 +62,9 @@ default = ["std", "alloc", "aamp", "byml", "sarc", "yaz0"]
 [[bench]]
 name = "owned_vs_borrowed"
 harness = false
+# The benchmark compares owned and borrowed APIs, including YAML emission, so it
+# only builds when the full feature set is available.
+required-features = ["std", "alloc", "aamp", "byml", "yaml"]
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(CHANNEL_NIGHTLY)'] }
