@@ -40,4 +40,11 @@ docs/doxygen/*
 /target
 /Cargo.lock
 
+# Standalone no_std consumer crate (not part of the roead package)
+
+/tests/no_std_consumer/target
+/tests/no_std_consumer/Cargo.lock
+/tests/no_std_alloc_consumer/target
+/tests/no_std_alloc_consumer/Cargo.lock
+
 tmp.txt

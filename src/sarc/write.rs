@@ -1,23 +1,83 @@
 use std::{
-    borrow::Borrow,
+    borrow::{Borrow, Cow},
     hash::Hash,
     io::{Cursor, Seek, SeekFrom},
-    ops::Deref,
-    sync::LazyLock,
 };
 
-use binrw::{io::Write, BinReaderExt, BinWrite};
+use binrw::{BinRead, BinReaderExt, BinWrite, binrw, io::Write};
 use indexmap::IndexMap;
-use num_integer::Integer;
-use rustc_hash::{FxHashMap, FxHashSet};
-use serde::Deserialize;
+use rustc_hash::FxHashMap;
 
 use super::*;
 use crate::{Endian, Result};
 
-static FACTORY_INFO: &str = include_str!("../../data/botw_resource_factory_info.tsv");
-static AGLENV_INFO: &str = include_str!("../../data/aglenv_file_info.json");
+include!(concat!(env!("OUT_DIR"), "/sarc_tables.rs"));
+
 const HASH_MULTIPLIER: u32 = 0x65;
+
+/// Greatest common divisor, matching `num_integer::Integer::gcd`.
+fn gcd_u32(a: u32, b: u32) -> u32 {
+    let mut x = a;
+    let mut y = b;
+    while y != 0 {
+        let t = y;
+        y = x % y;
+        x = t;
+    }
+    x
+}
+
+/// Least common multiple, matching `num_integer::Integer::lcm`: the result is
+/// zero if either operand is zero.
+fn lcm_usize(a: usize, b: usize) -> usize {
+    if a == 0 || b == 0 {
+        return 0;
+    }
+    a / gcd_u32(a as u32, b as u32) as usize * b
+}
+
+// These records are writer-only: the core reader parses SARC with the checked
+// slice layer in `crate::util` instead of binrw.
+/// Size = 0x14
+#[derive(Debug, Eq, PartialEq, Copy, Clone, BinWrite)]
+#[brw(magic = b"SARC")]
+struct ResHeader {
+    header_size: u16,
+    /// The byte-order mark as stored on disk: `0xFFFE` for big-endian
+    /// archives, `0xFEFF` for little-endian archives.
+    bom: u16,
+    file_size: u32,
+    data_offset: u32,
+    version: u16,
+    reserved: u16,
+}
+
+/// Size = 0x0C
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[binrw]
+#[brw(magic = b"SFAT")]
+struct ResFatHeader {
+    header_size: u16,
+    num_files: u16,
+    hash_multiplier: u32,
+}
+
+/// Size = 0x10
+#[derive(Debug, PartialEq, Eq, Copy, Clone, BinRead, BinWrite)]
+struct ResFatEntry {
+    name_hash: u32,
+    rel_name_opt_offset: u32,
+    data_begin: u32,
+    data_end: u32,
+}
+
+#[derive(Debug, PartialEq, Eq, Copy, Clone)]
+#[binrw]
+#[brw(magic = b"SFNT")]
+struct ResFntHeader {
+    header_size: u16,
+    reserved: u16,
+}
 
 impl BinWrite for Endian {
     type Args<'b> = ();
@@ -36,45 +96,11 @@ impl BinWrite for Endian {
     }
 }
 
-fn get_botw_factory_names() -> &'static FxHashSet<&'static str> {
-    static FACTOR_NAMES: LazyLock<FxHashSet<&'static str>> = LazyLock::new(|| {
-        FACTORY_INFO
-            .split('\n')
-            .map(|line| unsafe { line.split('\t').next().unwrap_unchecked() })
-            .collect()
-    });
-    FACTOR_NAMES.deref()
-}
-
-#[derive(Deserialize)]
-#[allow(dead_code)]
-struct AglEnvInfo {
-    id: u16,
-    i0: u16,
-    ext: String,
-    bext: String,
-    s: Option<String>,
-    align: i32,
-    system: String,
-    desc: String,
-}
-
 #[inline(always)]
 fn align(pos: usize, alignment: usize) -> usize {
     let pos = pos as i64;
     let alignment = alignment as i64;
     (pos + (alignment - pos % alignment) % alignment) as usize
-}
-
-fn get_agl_env_alignment_requirements() -> &'static Vec<(String, usize)> {
-    static AGLENV_ALIGN: LazyLock<Vec<(String, usize)>> = LazyLock::new(|| {
-        unsafe { serde_json::from_str::<Vec<AglEnvInfo>>(AGLENV_INFO).unwrap_unchecked() }
-            .into_iter()
-            .filter_map(|e| (e.align >= 0).then_some((e.align as usize, e)))
-            .flat_map(|(align, entry)| [(entry.ext, align), (entry.bext, align)].into_iter())
-            .collect()
-    });
-    AGLENV_ALIGN.deref()
 }
 
 /// A simple SARC archive writer
@@ -84,10 +110,10 @@ pub struct SarcWriter {
     legacy: bool,
     hash_multiplier: u32,
     min_alignment: usize,
-    alignment_map: FxHashMap<String, usize>,
+    alignment_map: FxHashMap<Cow<'static, str>, usize>,
     brw_endian: binrw::Endian,
     /// Files to be written.
-    pub files: IndexMap<String, Vec<u8>>,
+    pub files: IndexMap<String, Vec<u8>, std::hash::BuildHasherDefault<rustc_hash::FxHasher>>,
 }
 
 impl std::fmt::Debug for SarcWriter {
@@ -124,7 +150,7 @@ impl SarcWriter {
             legacy: false,
             hash_multiplier: HASH_MULTIPLIER,
             alignment_map: FxHashMap::default(),
-            files: IndexMap::new(),
+            files: IndexMap::default(),
             brw_endian: match endian {
                 Endian::Big => binrw::Endian::Big,
                 Endian::Little => binrw::Endian::Little,
@@ -225,7 +251,7 @@ impl SarcWriter {
 
         let required_alignment = alignments
             .iter()
-            .fold(1, |acc: usize, alignment| acc.lcm(alignment));
+            .fold(1, |acc: usize, alignment| lcm_usize(acc, *alignment));
         let pos = writer.stream_position()? as usize;
         writer.seek(SeekFrom::Start(align(pos, required_alignment) as u64))?;
         let data_offset_begin = writer.stream_position()? as u32;
@@ -237,9 +263,14 @@ impl SarcWriter {
 
         let file_size = writer.stream_position()? as u32;
         writer.seek(SeekFrom::Start(0))?;
+        // The byte-order mark is the u16 value `0xFEFF` stored in the
+        // archive's own endianness: bytes `FE FF` for big-endian archives,
+        // `FF FE` for little-endian archives, matching the historical writer
+        // output.
+        let bom = 0xFEFFu16;
         ResHeader {
             header_size: 0x14,
-            bom: self.endian,
+            bom,
             file_size,
             data_offset: data_offset_begin,
             version: 0x0100,
@@ -264,7 +295,7 @@ impl SarcWriter {
         if !is_valid_alignment(alignment) {
             panic!("Invalid alignment requirement");
         }
-        self.alignment_map.insert(ext, alignment);
+        self.alignment_map.insert(Cow::Owned(ext), alignment);
     }
 
     /// Builder-style method to add or modify a data alignment requirement for
@@ -280,19 +311,27 @@ impl SarcWriter {
         self
     }
 
+    /// Add a default alignment requirement, without overriding a requirement
+    /// the caller has already set.
+    fn add_default_alignment(&mut self, ext: &'static str, alignment: usize) {
+        self.alignment_map
+            .entry(Cow::Borrowed(ext))
+            .or_insert(alignment);
+    }
+
     fn add_default_alignments(&mut self) {
         // This is perfectly sound because all of these alignments are powers
         // of 2 and thus the calls cannot fail.
-        for (ext, alignment) in get_agl_env_alignment_requirements() {
-            self.add_alignment_requirement(ext.clone(), *alignment);
+        for (ext, alignment) in AGLENV_ALIGNMENTS.iter().copied() {
+            self.add_default_alignment(ext, alignment);
         }
-        self.add_alignment_requirement("ksky".to_owned(), 8);
-        self.add_alignment_requirement("bksky".to_owned(), 8);
-        self.add_alignment_requirement("gtx".to_owned(), 0x2000);
-        self.add_alignment_requirement("sharcb".to_owned(), 0x1000);
-        self.add_alignment_requirement("sharc".to_owned(), 0x1000);
-        self.add_alignment_requirement("baglmf".to_owned(), 0x80);
-        self.add_alignment_requirement("bffnt".to_owned(), match self.endian {
+        self.add_default_alignment("ksky", 8);
+        self.add_default_alignment("bksky", 8);
+        self.add_default_alignment("gtx", 0x2000);
+        self.add_default_alignment("sharcb", 0x1000);
+        self.add_default_alignment("sharc", 0x1000);
+        self.add_default_alignment("baglmf", 0x80);
+        self.add_default_alignment("bffnt", match self.endian {
             Endian::Big => 0x2000,
             Endian::Little => 0x1000,
         });
@@ -361,8 +400,8 @@ impl SarcWriter {
         if let Ok(endian) = reader.read_be::<[u8; 2]>() {
             reader.set_position(0x1C);
             let file_size: u32 = match &endian {
-                b"\xfe\xff" => reader.read_be().expect("Should fine valid u32 file size"),
-                b"\xff\xfe" => reader.read_le().expect("Should fine valid u32 file size"),
+                b"\xfe\xff" => reader.read_be().expect("Should find valid u32 file size"),
+                b"\xff\xfe" => reader.read_le().expect("Should find valid u32 file size"),
                 _ => return 1,
             };
             if file_size as usize != data.len() {
@@ -392,15 +431,15 @@ impl SarcWriter {
         };
         let mut alignment = self.min_alignment;
         if let Some(requirement) = self.alignment_map.get(ext) {
-            alignment = alignment.lcm(requirement);
+            alignment = lcm_usize(alignment, *requirement);
         }
         if self.legacy && Self::is_file_sarc(data) {
-            alignment = alignment.lcm(&0x2000);
+            alignment = lcm_usize(alignment, 0x2000);
         }
-        if self.legacy || !get_botw_factory_names().contains(ext) {
-            alignment = alignment.lcm(&Self::get_alignment_for_new_binary_file(data));
+        if self.legacy || FACTORY_NAMES.binary_search(&ext).is_err() {
+            alignment = lcm_usize(alignment, Self::get_alignment_for_new_binary_file(data));
             if let Endian::Big = self.endian {
-                alignment = alignment.lcm(&Self::get_alignment_for_cafe_bflim(data));
+                alignment = lcm_usize(alignment, Self::get_alignment_for_cafe_bflim(data));
             }
         }
         alignment
@@ -472,16 +511,58 @@ impl From<&Sarc<'_>> for SarcWriter {
 
 #[cfg(test)]
 mod tests {
-    use crate::sarc::{Sarc, SarcWriter};
+    use super::{AGLENV_ALIGNMENTS, FACTORY_NAMES};
+    use crate::sarc::{Endian, Sarc, SarcWriter};
+
+    #[test]
+    fn factory_names_are_split_on_commas() {
+        // The resource factory table lists some of its names as "a, b".
+        for name in ["batpl", "bnfprl", "hks", "lua"] {
+            assert!(
+                FACTORY_NAMES.binary_search(&name).is_ok(),
+                "{name} should be a known factory name"
+            );
+        }
+        // The header row of the table is not a factory name.
+        assert!(FACTORY_NAMES.binary_search(&"name").is_err());
+        // The names are sorted, so they can be searched.
+        assert!(FACTORY_NAMES.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn aglenv_alignments_are_sorted_and_unique() {
+        assert!(AGLENV_ALIGNMENTS.windows(2).all(|w| w[0] < w[1]));
+        assert!(AGLENV_ALIGNMENTS.contains(&("aglenv", 8)));
+        assert!(AGLENV_ALIGNMENTS.contains(&("baglenv", 8)));
+    }
+
+    #[test]
+    fn defaults_do_not_override_user_requirements() {
+        let mut writer = SarcWriter::new(Endian::Big);
+        writer.add_alignment_requirement("aglenv".to_owned(), 0x40);
+        writer.add_file("test.aglenv", vec![0u8; 16]);
+        writer.to_binary();
+
+        // The requirement the caller set is still in place.
+        assert_eq!(writer.alignment_map.get("aglenv"), Some(&0x40));
+        // The defaults are still applied to everything else.
+        assert_eq!(writer.alignment_map.get("ksky"), Some(&8));
+        assert_eq!(writer.alignment_map.get("baglmf"), Some(&0x80));
+    }
 
     #[test]
     fn make_sarc() {
-        for file in [
+        let files = [
             "ActorObserverByActorTagTag.sarc",
             "test.sarc",
             "A-1.00.sarc",
             "Common.blarc",
-        ] {
+        ];
+        #[cfg(miri)]
+        let files = &files[..1];
+        #[cfg(not(miri))]
+        let files = &files;
+        for file in files {
             let data = std::fs::read(std::path::Path::new("test/sarc").join(file)).unwrap();
             let sarc = Sarc::new(&data).unwrap();
             let mut sarc_writer = SarcWriter::from_sarc(&sarc);
@@ -498,8 +579,6 @@ mod tests {
                 }
             }
             if data != new_data {
-                dbg!(sarc);
-                dbg!(new_sarc);
                 panic!(
                     "Roundtrip not binary identical, wrong byte at offset {}",
                     data.iter()

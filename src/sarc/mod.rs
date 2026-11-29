@@ -4,6 +4,12 @@
 //! `oead` but is a port of its SARC implementation. Why? Because SARC is a
 //! simple format, so much so that it is easier to reimplement than to do FFI.
 //!
+//! The reader is zero-copy and works in `no_std`. It validates the archive at
+//! construction, so iteration and indexed access cannot fail on malformed input.
+//! Under `alloc` + `yaz0`, [`Sarc::new`] decompresses Yaz0-compressed input
+//! automatically; without that, callers decompress with
+//! [`crate::yaz0::decompress_into`] first.
+//!
 //! Sample usage, just reading a SARC:
 //! ```
 //! # use roead::sarc::*;
@@ -41,107 +47,21 @@
 //! # Ok(())
 //! # }
 //! ```
+
 mod parse;
+#[cfg(feature = "std")]
 mod write;
-use binrw::{binrw, BinRead, BinWrite};
-pub use parse::Sarc;
+
+pub use parse::{File, FileIterator, Sarc};
+#[cfg(feature = "std")]
 pub use write::SarcWriter;
 
-use crate::Endian;
+pub use crate::Endian;
 
-/// Provides readonly access to a file that is stored in a SARC archive.
-#[derive(Debug, PartialEq, Eq)]
-pub struct File<'a> {
-    /// File name. May be empty for file entries that do not use the file name
-    /// table.
-    pub name: Option<&'a str>,
-    /// File data (as a slice).
-    pub data: &'a [u8],
-    index: usize,
-    sarc: &'a Sarc<'a>,
-}
-
-impl<'a> File<'a> {
-    /// File name. May be empty for file entries that do not use the file name
-    /// table.
-    #[inline(always)]
-    pub fn name(&self) -> Option<&str> {
-        self.name
-    }
-
-    /// File name. May be empty for file entries that do not use the file name
-    /// table. Panics if the file has no name.
-    #[inline(always)]
-    pub fn unwrap_name(&self) -> &str {
-        self.name.expect("File should have name")
-    }
-
-    /// File name. May be empty for file entries that do not use the file name
-    /// table.
-    ///
-    /// # Safety
-    /// Calling this function on a file without a name is undefined behavior.
-    #[inline(always)]
-    pub unsafe fn unwrap_name_unchecked(&self) -> &str {
-        self.name.unwrap_unchecked()
-    }
-
-    /// File data (as a slice).
-    #[inline(always)]
-    pub fn data(&self) -> &'a [u8] {
-        self.data
-    }
-
-    /// File index in the SARC archive.
-    #[inline(always)]
-    pub fn index(&self) -> usize {
-        self.index
-    }
-
-    #[cfg(feature = "yaz0")]
-    /// Returns a decompressed copy of the file data.
-    #[inline(always)]
-    pub fn decompressed_data(&self) -> crate::Result<Vec<u8>> {
-        crate::yaz0::decompress(self.data)
-    }
-
-    /// Check if the file is a SARC.
-    #[inline(always)]
-    pub fn is_sarc(&self) -> bool {
-        (self.data.len() > 4 && &self.data[0..4] == b"SARC")
-            || (self.data.len() > 0x15 && &self.data[0x11..0x15] == b"SARC")
-    }
-
-    /// Attempt to parse file as SARC.
-    pub fn parse_sarc(&self) -> crate::Result<Sarc> {
-        Sarc::new(self.data)
-    }
-
-    /// Check if the file is yaz0 compressed.
-    #[inline(always)]
-    pub fn is_compressed(&self) -> bool {
-        self.data.len() > 4 && &self.data[0..4] == b"Yaz0"
-    }
-
-    /// Check if the file is an AAMP.
-    #[inline(always)]
-    pub fn is_aamp(&self) -> bool {
-        self.data.len() > 4 && &self.data[0..4] == b"AAMP"
-    }
-
-    /// Check if the file is a BYML document.
-    #[inline(always)]
-    pub fn is_byml(&self) -> bool {
-        self.data.len() > 0x13
-            && (&self.data[0..2] == b"BY"
-                || &self.data[0..2] == b"YB"
-                || &self.data[0x11..0x13] == b"BY"
-                || &self.data[0x11..0x13] == b"YB")
-    }
-}
-
+/// Hashes a file name with the given multiplier, as used by the SFAT name
+/// hash table.
 #[inline]
-const fn hash_name(multiplier: u32, name: &str) -> u32 {
+pub(crate) const fn hash_name(multiplier: u32, name: &str) -> u32 {
     let mut hash = 0u32;
     let bytes = name.as_bytes();
     let mut i = 0;
@@ -150,46 +70,6 @@ const fn hash_name(multiplier: u32, name: &str) -> u32 {
         i += 1;
     }
     hash
-}
-
-/// Size = 0x14
-#[derive(Debug, Eq, PartialEq, Copy, Clone)]
-#[binrw]
-#[brw(magic = b"SARC")]
-struct ResHeader {
-    header_size: u16,
-    bom: Endian,
-    file_size: u32,
-    data_offset: u32,
-    version: u16,
-    reserved: u16,
-}
-
-/// Size = 0x0C
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-#[binrw]
-#[brw(magic = b"SFAT")]
-struct ResFatHeader {
-    header_size: u16,
-    num_files: u16,
-    hash_multiplier: u32,
-}
-
-/// Size = 0x10
-#[derive(Debug, PartialEq, Eq, Copy, Clone, BinRead, BinWrite)]
-struct ResFatEntry {
-    name_hash: u32,
-    rel_name_opt_offset: u32,
-    data_begin: u32,
-    data_end: u32,
-}
-
-#[derive(Debug, PartialEq, Eq, Copy, Clone)]
-#[binrw]
-#[brw(magic = b"SFNT")]
-struct ResFntHeader {
-    header_size: u16,
-    reserved: u16,
 }
 
 /// Check if a potential alignment is valid for building a SARC

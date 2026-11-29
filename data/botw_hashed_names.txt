@@ -39422,6 +39422,7 @@ PartsBaseName
 PartsID
 PartsKey
 PartsKey%d
+PartsKey3
 PartsMagneFollowRatioChanger
 PartsName
 PartsName1
@@ -49068,6 +49069,7 @@ TableZelda
 TachibouBlueFire
 Tackle
 Tag
+Tag0
 TagetDistance
 TagName
 tags

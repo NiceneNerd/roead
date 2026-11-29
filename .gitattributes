@@ -1,0 +1,2 @@
+# Binary inputs and golden YAML snapshots are byte-exact test data.
+/test/** -text

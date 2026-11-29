@@ -1,74 +1,15 @@
-use std::{env, path::Path};
+use std::{collections::BTreeSet, fmt::Write as _, path::Path};
 
-use rustc_version::{version_meta, Channel};
+use rustc_version::{Channel, version_meta};
 
-#[cfg(feature = "yaz0")]
-fn build_zlib() {
-    let target = env::var("TARGET").unwrap();
-    let mut cmake = std::process::Command::new("cmake");
-    cmake.current_dir("lib/zlib-ng");
-    if target.contains("aarch64-apple-darwin") {
-        cmake
-			.arg("-DCMAKE_OSX_ARCHITECTURES=arm64")
-        	.arg("-DWITH_NEON=OFF");
-    } else if target.contains("x86_64-apple-darwin") {
-        cmake.arg("-DCMAKE_OSX_ARCHITECTURES=x86_64");
-    } else {
-        //Not OSX
-    }
-    cmake
-        .arg(".")
-        .output()
-        .expect("Failed to build zlib. Is CMake installed?");
-    std::process::Command::new("cmake")
-        .current_dir("lib/zlib-ng")
-        .arg("--build")
-        .arg(".")
-        .output()
-        .expect("Failed to build zlib");
-}
+/// The BOTW resource factory table. Tab separated, one factory per line, with
+/// the factory names in the first column. A column may list several names
+/// separated by commas.
+const FACTORY_INFO: &str = "data/botw_resource_factory_info.tsv";
 
-#[cfg(feature = "yaz0")]
-fn build_yaz0() {
-    build_zlib();
-    let mut builder = cxx_build::bridge("src/yaz0.rs");
-    builder
-        .file("src/yaz0.cpp")
-        .flag("-w")
-        .flag_if_supported("-std=c++17")
-        .include("src/include")
-        .include("lib/nonstd")
-        .include("lib/zlib-ng")
-        .flag_if_supported("-static");
-    if cfg!(windows) {
-        builder
-            .flag_if_supported("/std:c++17")
-            .flag_if_supported("/W4")
-            .flag_if_supported("/wd4244")
-            .flag_if_supported("/wd4127")
-            .flag_if_supported("/Zc:__cplusplus");
-        println!("cargo:rustc-link-search=native=lib/zlib-ng/Debug");
-        println!("cargo:rustc-link-search=native=lib/zlib-ng/Release");
-        println!("cargo:rustc-link-lib=static=zlibd");
-    } else {
-        builder
-            .flag_if_supported("-fcolor-diagnostics")
-            .flag_if_supported("-Wall")
-            .flag_if_supported("-Wextra")
-            .flag_if_supported("-fno-plt");
-        println!("cargo:rustc-link-lib=static=zlib");
-    }
-    builder.compile("roead");
-    println!("cargo:rerun-if-changed=src/include/oead");
-    println!("cargo:rerun-if-changed=src/yaz0.rs");
-    println!("cargo:rerun-if-changed=src/yaz0.cpp");
-    println!("cargo:rerun-if-changed=src/include/oead/yaz0.h");
-    let dir = env::var("CARGO_MANIFEST_DIR").unwrap();
-    println!(
-        "cargo:rustc-link-search=native={}",
-        Path::new(&dir).join("lib/zlib-ng").display()
-    );
-}
+/// The AGL environment file table. Tab separated, one file type per line, with
+/// the columns `ext`, `bext` and `align`.
+const AGLENV_INFO: &str = "data/aglenv_file_info.tsv";
 
 fn main() {
     // Set cfg flags depending on release channel
@@ -78,8 +19,81 @@ fn main() {
         Channel::Nightly => "CHANNEL_NIGHTLY",
         Channel::Dev => "CHANNEL_DEV",
     };
-    println!("cargo:rustc-cfg={}", channel);
-    println!("cargo::rustc-check-cfg=cfg({})", channel);
-    #[cfg(feature = "yaz0")]
-    build_yaz0();
+    println!("cargo:rustc-cfg={channel}");
+    println!("cargo::rustc-check-cfg=cfg({channel})");
+
+    // The tables are compiled into the writer, so they only need to be read
+    // again when the data files themselves change.
+    println!("cargo::rerun-if-changed={FACTORY_INFO}");
+    println!("cargo::rerun-if-changed={AGLENV_INFO}");
+
+    let out_dir = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR for build scripts");
+    let out = Path::new(&out_dir).join("sarc_tables.rs");
+    std::fs::write(&out, generate_tables()).expect("could not write the SARC tables");
+}
+
+/// Read every factory name listed in the resource factory table.
+///
+/// The first column of each row holds the factory names. A row may list
+/// several of them separated by commas.
+fn factory_names(contents: &str) -> Vec<&str> {
+    let mut names = BTreeSet::new();
+    for line in contents.lines().skip(1) {
+        let Some(column) = line.split('\t').next() else {
+            continue;
+        };
+        for name in column.split(',') {
+            let name = name.trim();
+            if !name.is_empty() {
+                names.insert(name);
+            }
+        }
+    }
+    names.into_iter().collect()
+}
+
+/// Read the alignment requirement for every file type in the AGL environment
+/// table.
+///
+/// Each row gives an extension, its big-endian counterpart and the alignment
+/// both of them need.
+fn aglenv_alignments(contents: &str) -> Vec<(&str, usize)> {
+    let mut alignments = BTreeSet::new();
+    for line in contents.lines().skip(1) {
+        let mut columns = line.split('\t');
+        let (Some(ext), Some(bext), Some(align)) = (columns.next(), columns.next(), columns.next())
+        else {
+            continue;
+        };
+        let Ok(align) = align.parse::<usize>() else {
+            continue;
+        };
+        alignments.insert((ext, align));
+        alignments.insert((bext, align));
+    }
+    alignments.into_iter().collect()
+}
+
+/// Generate the Rust source for the tables the SARC writer needs.
+fn generate_tables() -> String {
+    let factory = std::fs::read_to_string(FACTORY_INFO).expect("could not read the factory table");
+    let aglenv = std::fs::read_to_string(AGLENV_INFO).expect("could not read the AGLENV table");
+
+    let mut out = String::new();
+    out.push_str("// Generated by build.rs. Do not edit.\n\n");
+    out.push_str("/// The resource factory names known to the SARC writer, sorted.\n");
+    out.push_str("pub(crate) static FACTORY_NAMES: &[&str] = &[\n");
+    for name in factory_names(&factory) {
+        writeln!(out, "    {name:?},").expect("writing to a string cannot fail");
+    }
+    out.push_str("];\n\n");
+    out.push_str(
+        "/// The alignment requirements for AGL environment files, sorted by extension.\n",
+    );
+    out.push_str("pub(crate) static AGLENV_ALIGNMENTS: &[(&str, usize)] = &[\n");
+    for (ext, align) in aglenv_alignments(&aglenv) {
+        writeln!(out, "    ({ext:?}, {align}),").expect("writing to a string cannot fail");
+    }
+    out.push_str("];\n");
+    out
 }
