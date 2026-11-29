@@ -7,49 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.0.0] - Unreleased
 
-### Added
+This release is a big one: roead's internals have been rewritten from the ground up
+in pure Rust, with native `ryml` YAML support and zero-copy readers for AAMP, BYML,
+and SARC that work without the standard library.
 
-- Added `no_std`-compatible borrowed AAMP, BYML, and SARC readers with zero-copy
-  views.
-- SARC accepts owned `Vec<u8>` and `Cow<[u8]>` input with `alloc`, including
-  automatic Yaz0 decompression with `alloc + yaz0` and no `std` dependency.
+**Added**
 
-### Changed
+- Zero-copy, `no_std`-compatible borrowed readers for AAMP, BYML, and SARC, which
+  borrow all payloads from the input buffer and work with zero features
+- SARC now accepts owned `Vec<u8>` and `Cow<[u8]>` input with `alloc`, including
+  automatic Yaz0 decompression with `alloc + yaz0` — no `std` required
+- AAMP name algorithm rewritten to be much, much faster
+- `NameTable::get_name` and `iter_by_name` now return `NameRef`
 
-- Updated to edition 2024 and MSRV 1.88.
-- Ported `yaz0` from C++ to Rust.
-- Migrated YAML parsing and emission to the native Rust `ryml` 0.4 crate,
-  eliminating the C++/`cxx` build requirement. Emission now omits unnecessary
-  scalar quotes, and parsing rejects some malformed YAML that was previously
-  tolerated. Quoted mapping keys no longer cause unquoted numeric values to be
-  parsed as strings.
-- Split core, `alloc`, and `std` feature levels. Owned BYML construction macros
-  and string indexing are available in `no_std + alloc` configurations.
-- Owned BYML maps now use `hashbrown::HashMap` with `FxBuildHasher`.
-- The SARC writer now compiles resource factory and AGL tables into binary
-  instead of parsing them at runtime.
-- AAMP name algorithm rewritten to be much, much faster.
-- `NameTable::get_name` and `iter_by_name` now return `NameRef`.
+**Changed**
 
-### Removed
+- Updated to edition 2024 and MSRV 1.88
+- Ported `yaz0` from C++ to Rust
+- Migrated YAML parsing and emission to the native Rust `ryml` 0.4 crate, eliminating
+  the C++/`cxx` build requirement. Emission now omits unnecessary scalar quotes, and
+  parsing rejects some malformed YAML that was previously tolerated. Quoted mapping
+  keys no longer cause unquoted numeric values to be parsed as strings
+- Split core, `alloc`, and `std` feature levels. Owned BYML construction macros and
+  string indexing are available in `no_std + alloc` configurations
+- Owned BYML maps now use `hashbrown::HashMap` with `FxBuildHasher`
+- The SARC writer now compiles resource factory and AGL tables into binary instead of
+  parsing them at runtime
 
-- Removed the `serde_json`, `num-integer`, and `parking_lot` dependencies.
+**Removed**
 
-### Fixed
+- Removed the `serde_json`, `num-integer`, and `parking_lot` dependencies
 
-- Fixed the BYML `array!(value; count)` macro to repeat `value` `count` times.
-- Fixed AAMP `BufferF32` element counts to read from `data_offset - 4`, matching
-  the writer and other numeric buffer types.
-- Improved validation of binary bounds, offsets, UTF-8, recursion depth, and
-  truncated data.
-- Made `FixedSafeString` operations preserve UTF-8 safely.
-- Fixed SARC alignment requirements being overwritten by the default
-  requirements every time an archive is written.
-- Prevented AAMP parameter-data deduplication from mixing buffers and inline
-  values with incompatible on-disk shapes.
-- Guaranteed the 128-byte C layout of `Curve` values.
-- SARC file equality now compares only the file entry, not its entire backing
-  archive.
+**Fixed**
+
+- Fixed the BYML `array!(value; count)` macro to repeat `value` `count` times
+- Fixed AAMP `BufferF32` element counts to read from `data_offset - 4`, matching the
+  writer and other numeric buffer types
+- Improved validation of binary bounds, offsets, UTF-8, recursion depth, and truncated
+  data
+- Made `FixedSafeString` operations preserve UTF-8 safely
+- Fixed SARC alignment requirements being overwritten by the default requirements every
+  time an archive is written
+- Prevented AAMP parameter-data deduplication from mixing buffers and inline values
+  with incompatible on-disk shapes
+- Guaranteed the 128-byte C layout of `Curve` values
+- SARC file equality now compares only the file entry, not its entire backing archive
 
 ## [1.0.0] - 2024-08-17
 
