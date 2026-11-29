@@ -513,6 +513,19 @@ fn yaz0_borrowed_rejects_explicit_decompress_works() {
     }
 }
 
+#[cfg(all(feature = "std", feature = "yaz0"))]
+#[test]
+fn owned_yaz0_decompression_errors_are_preserved() {
+    let plain = build_doc_string(Endian::Little, "decompressed");
+    let mut malformed = roead::yaz0::compress(&plain);
+    // Retain the Yaz0 magic but truncate the header, so decompression fails
+    // before the owned reader sees any document bytes.
+    malformed.truncate(8);
+    let expected = roead::yaz0::decompress(&malformed).err().unwrap();
+    let actual = OwnedByml::from_binary(&malformed).err().unwrap();
+    assert_eq!(actual.to_string(), expected.to_string());
+}
+
 // ---------------------------------------------------------------------------
 // Allocation-exercising test (uncompressed borrowed parse + traversal)
 // ---------------------------------------------------------------------------

@@ -244,6 +244,20 @@ pub fn decompress_if(data: &[u8]) -> Cow<'_, [u8]> {
     decompress(data).map_or(Cow::Borrowed(data), Cow::Owned)
 }
 
+/// Decompress Yaz0 input when present, borrowing uncompressed input and
+/// preserving decompression errors.
+///
+/// Unlike [`decompress_if`], malformed Yaz0 input is an error rather than
+/// borrowed data for the caller to interpret.
+#[cfg(all(feature = "alloc", any(feature = "aamp", feature = "byml")))]
+pub(crate) fn decompress_cow(data: &[u8]) -> Result<Cow<'_, [u8]>> {
+    if data.starts_with(b"Yaz0") {
+        decompress(data).map(Cow::Owned)
+    } else {
+        Ok(Cow::Borrowed(data))
+    }
+}
+
 /// Yaz0 compression options.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct CompressOptions {

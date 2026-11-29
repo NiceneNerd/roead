@@ -41,8 +41,9 @@
 //! With `alloc` **and** `yaz0`, the owned AAMP/BYML parsers and SARC automatically
 //! decompress Yaz0 data they are given (SARC without `std` too). The borrowed
 //! zero-copy readers never allocate: they reject Yaz0 input, so decompress it
-//! first with `yaz0::decompress` (or `yaz0::decompress_into`) and pass the
-//! decompressed bytes. Because borrowed views only ever borrow the caller's
+//! first with `yaz0::decompress` (`alloc`) or `yaz0::decompress_into`
+//! (caller-provided storage, no `alloc`) and pass the decompressed bytes.
+//! Because borrowed views only ever borrow the caller's
 //! buffer, they are `Send` and `Sync` in every configuration and can be shared
 //! across threads, e.g. with Rayon.
 //!

@@ -1081,6 +1081,19 @@ fn yaz0_borrowed_rejects_explicit_decompress_works() {
     );
 }
 
+#[test]
+#[cfg(all(feature = "std", feature = "yaz0"))]
+fn owned_yaz0_decompression_errors_are_preserved() {
+    let plain = build_archive("xml", "YazObj", &[("Kept", OwnedParameter::U32(42))]);
+    let mut malformed = roead::yaz0::compress(&plain);
+    // Retain the Yaz0 magic but truncate the header, so decompression fails
+    // before the owned reader sees any archive bytes.
+    malformed.truncate(8);
+    let expected = roead::yaz0::decompress(&malformed).err().unwrap();
+    let actual = OwnedParameterIO::from_binary(&malformed).err().unwrap();
+    assert_eq!(actual.to_string(), expected.to_string());
+}
+
 // ---------------------------------------------------------------------------
 // Allocation count: uncompressed parse + traversal allocates nothing
 // ---------------------------------------------------------------------------

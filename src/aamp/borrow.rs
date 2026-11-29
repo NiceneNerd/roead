@@ -25,7 +25,7 @@
 //! ```
 //!
 //! Yaz0-compressed input is rejected: decompress it first (`yaz0::decompress`
-//! with `std`, or `yaz0::decompress_into` with `alloc`) and pass the
+//! with `alloc`, or `yaz0::decompress_into` without `alloc`) and pass the
 //! decompressed bytes. The owned `crate::aamp::ParameterIO::from_binary`
 //! still auto-decompresses. Keeping the borrowed reader allocation-free also
 //! makes every view `Send` and `Sync`, so borrowed archives can be shared
@@ -1729,7 +1729,7 @@ impl<'a> ParameterIO<'a> {
         if data.starts_with(b"Yaz0") {
             return Err(Error::InvalidData(
                 "Yaz0-compressed input is not accepted by the borrowed reader: decompress it \
-                 first (yaz0::decompress with std, or yaz0::decompress_into with alloc)",
+                 first (yaz0::decompress with alloc, or yaz0::decompress_into without alloc)",
             ));
         }
         Ok(Source {
@@ -1742,7 +1742,7 @@ impl<'a> ParameterIO<'a> {
     ///
     /// The input is borrowed directly and parsed without allocating. Yaz0-
     /// compressed input is rejected: decompress it first (e.g. with
-    /// `yaz0::decompress` under `std`, or `yaz0::decompress_into` under
+    /// `yaz0::decompress` under `alloc`, or `yaz0::decompress_into` without
     /// `alloc`) and pass the decompressed bytes. The owned
     /// `crate::aamp::ParameterIO::from_binary` auto-decompresses for you.
     pub fn from_binary(data: &'a [u8]) -> Result<ParameterIO<'a>> {

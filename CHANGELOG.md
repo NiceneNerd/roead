@@ -5,6 +5,16 @@ All notable changes to roead will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - 2026-11-29
+
+**Fixed**
+
+- Fixed owned AAMP/BYML readers hiding malformed Yaz0 errors behind the borrowed
+  reader's "decompress first" message. Automatic decompression now propagates
+  the actual Yaz0 error
+- Corrected the Yaz0 feature requirements in the docs: `decompress` needs
+  `alloc`, while `decompress_into` works without it
+
 ## [2.1.0] - 2026-11-29
 
 Mostly a fix for something 2.0.0 got wrong: the borrowed AAMP/BYML readers kept an
@@ -21,7 +31,7 @@ again.
   reference-counted copy
 - Borrowed `Byml::from_binary` and `ParameterIO::from_binary` now reject Yaz0 input
   with a clear error instead of silently decompressing. Decompress first with
-  `yaz0::decompress` (std) or `yaz0::decompress_into` (alloc), then borrow the result
+  `yaz0::decompress` (alloc) or `yaz0::decompress_into` (no alloc), then borrow the result
 
 **Changed**
 

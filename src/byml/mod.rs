@@ -1072,7 +1072,7 @@ impl Byml {
     /// auto-decompressed first.
     pub fn from_binary(data: impl AsRef<[u8]>) -> Result<Byml> {
         #[cfg(all(feature = "alloc", feature = "yaz0"))]
-        let data = crate::yaz0::decompress_if(data.as_ref());
+        let data = crate::yaz0::decompress_cow(data.as_ref())?;
         #[cfg(not(all(feature = "alloc", feature = "yaz0")))]
         let data = data.as_ref();
         Ok(borrow::Byml::from_binary(&data)?.to_owned())
