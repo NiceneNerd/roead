@@ -5,6 +5,28 @@ All notable changes to roead will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-11-28
+
+A quick follow-up to 2.0.0, mostly about dependencies and a few lint fixes.
+
+**Fixed**
+
+- Fixed the `aamp-names` feature, which did nothing on its own because the name
+  table lives inside the `aamp` module. It now enables `aamp` as well, so
+  `--features aamp-names` actually gets you a `NameTable`
+- Fixed a batch of Clippy lints that only showed up in `no_std` configurations
+  without an allocator
+
+**Changed**
+
+- Removed the redundant `lexical-core` dependency. `lexical` already provides the
+  same traits, so there was no reason to depend on both
+- The `serde` dependency is no longer pulled in by the `std` feature. It is only
+  needed for `with-serde`, so it is now only compiled when you actually ask for it
+- Moved `join_str` from `std` to `yaml`, where it is actually used
+- `rustc-hash` is now an optional dependency, so `no_std` builds without an
+  allocator no longer compile it
+
 ## [2.0.0] - 2026-11-28
 
 This release catches up on things I've wanted to do for a long time: port the Yaz0
