@@ -12,6 +12,13 @@ features to pure Rust, add zero copy parsers for AAMP and BYML, and properly sup
 `no_std` (specifically working on target `aarch64-nintendo-switch-freestanding` for
 Switch support). Along the way, several other things have been improved.
 
+**This update was largely constructed with AI agents.** Since I built roead
+originally by hand and had a strong notion of exactly what I wanted to do with this
+release and how it should work, plus I already had pretty good tests in place, I
+think it can be trusted. If you disagree, feel free to stick with v1.0, which was
+still perfectly good. But you'll be missing out on some massive performance benefits.
+The new zero copy readers and the new Yaz0 implementation are both quite speedy.
+
 **Added**
 
 - Zero-copy, `no_std`-compatible borrowed readers for AAMP and BYML
