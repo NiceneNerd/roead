@@ -256,14 +256,15 @@ impl<'pio, W: Write + Seek> WriteContext<'pio, W> {
 
             for (i, child_list) in list.lists.0.values().enumerate() {
                 // Every 2 lists, process one object from the parent
-                if !is_botw_aiprog && i % 2 == 0 {
-                    if let Some(obj) = obj_iter.next() {
-                        for param in obj.0.values() {
-                            if param.is_string_type() {
-                                ctx.string_param_queue.push(param);
-                            } else {
-                                ctx.param_queue.push(param);
-                            }
+                if !is_botw_aiprog
+                    && i % 2 == 0
+                    && let Some(obj) = obj_iter.next()
+                {
+                    for param in obj.0.values() {
+                        if param.is_string_type() {
+                            ctx.string_param_queue.push(param);
+                        } else {
+                            ctx.param_queue.push(param);
                         }
                     }
                 }

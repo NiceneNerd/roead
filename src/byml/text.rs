@@ -402,7 +402,7 @@ mod borrow_emit {
                         tree.change_type(dest, NodeType::MAP);
                     }
                     let mut map_items: Vec<_> = hash.iter().collect();
-                    map_items.sort_by(|a, b| a.0.cmp(&b.0));
+                    map_items.sort_by_key(|a| a.0);
                     for (key, value) in map_items {
                         let node = tree.append_child(dest)?;
                         tree.set_key(node, key.to_string().as_bytes())?;
@@ -417,7 +417,7 @@ mod borrow_emit {
                         tree.change_type(dest, NodeType::MAP);
                     }
                     let mut map_items: Vec<_> = hash.iter().collect();
-                    map_items.sort_by(|a, b| a.0.cmp(&b.0));
+                    map_items.sort_by_key(|a| a.0);
                     for (key, (value, _)) in map_items {
                         let node = tree.append_child(dest)?;
                         tree.set_key(node, key.to_string().as_bytes())?;
@@ -547,7 +547,7 @@ mod test {
             .unwrap();
             let byml = Byml::from_text(text).unwrap();
             let text = byml.to_text();
-            println!("{}", &text);
+            println!("{}", text);
             let byml = Byml::from_text(text).unwrap();
             assert_eq!(byml, byml);
         }

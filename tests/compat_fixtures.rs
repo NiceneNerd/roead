@@ -661,10 +661,10 @@ mod harness {
                 if in_block {
                     block.push_str(line);
                     block.push('\n');
-                    if source.is_none() {
-                        if let Some(rest) = line.strip_prefix("      \"source\": \"") {
-                            source = Some(rest.split('"').next().unwrap().to_string());
-                        }
+                    if source.is_none()
+                        && let Some(rest) = line.strip_prefix("      \"source\": \"")
+                    {
+                        source = Some(rest.split('"').next().unwrap().to_string());
                     }
                     if line.starts_with("    }") {
                         if let Some(index) = entries
@@ -819,8 +819,9 @@ mod byml_tests {
             // Yaz0-compressed files cannot be parsed without the `yaz0`
             // feature (`cfg!` requires a literal feature name; the only
             // `parse_requires` value in use is "yaz0").
-            if fixture.parse_requires.is_some() && !cfg!(feature = "yaz0") {
-                let req = fixture.parse_requires.unwrap();
+            if let Some(req) = &fixture.parse_requires
+                && !cfg!(feature = "yaz0")
+            {
                 entries.push(ManifestEntry {
                     source: fixture.source.into(),
                     format: "byml".into(),
@@ -829,7 +830,7 @@ mod byml_tests {
                         .unwrap_or(0),
                     source_sha256: "skipped (feature not enabled)".to_string(),
                     snapshot: false,
-                    parse_requires: Some(req.into()),
+                    parse_requires: Some((*req).into()),
                     summary: JValue::Map(BTreeMap::from([
                         ("skipped".into(), JValue::Bool(true)),
                         (

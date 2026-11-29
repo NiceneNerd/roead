@@ -670,7 +670,7 @@ impl<'a> Array<'a> {
             .reader
             .read_u32(
                 self.values_offset
-                    .checked_add(4usize.checked_mul(index).unwrap_or(usize::MAX))?,
+                    .checked_add(4usize.saturating_mul(index))?,
             )
             .ok()?;
         let tag = self
@@ -841,8 +841,8 @@ impl<'a> Map<'a> {
     }
 
     fn entry_offset(&self, i: usize) -> usize {
-        let step = 8usize.checked_mul(i).unwrap_or(usize::MAX);
-        self.entries_offset.checked_add(step).unwrap_or(usize::MAX)
+        let step = 8usize.saturating_mul(i);
+        self.entries_offset.saturating_add(step)
     }
 
     fn key_index_at_entry(&self, entry: usize) -> Result<u32> {
@@ -978,8 +978,8 @@ impl<'a> HashMap<'a> {
     }
 
     fn entry_offset(&self, i: usize) -> usize {
-        let step = 8usize.checked_mul(i).unwrap_or(usize::MAX);
-        self.entries_offset.checked_add(step).unwrap_or(usize::MAX)
+        let step = 8usize.saturating_mul(i);
+        self.entries_offset.saturating_add(step)
     }
 }
 
@@ -1072,8 +1072,8 @@ impl<'a> ValueHashMap<'a> {
     }
 
     fn entry_offset(&self, i: usize) -> usize {
-        let step = 12usize.checked_mul(i).unwrap_or(usize::MAX);
-        self.entries_offset.checked_add(step).unwrap_or(usize::MAX)
+        let step = 12usize.saturating_mul(i);
+        self.entries_offset.saturating_add(step)
     }
 }
 
@@ -1128,16 +1128,11 @@ impl<'a> Iterator for ArrayIter<'a> {
         let raw = reader
             .read_u32(
                 self.values_offset
-                    .checked_add(4usize.checked_mul(self.index).unwrap_or(usize::MAX))
-                    .unwrap_or(usize::MAX),
+                    .saturating_add(4usize.saturating_mul(self.index)),
             )
             .ok()?;
         let tag = reader
-            .read_u8(
-                self.type_bytes_offset
-                    .checked_add(self.index)
-                    .unwrap_or(usize::MAX),
-            )
+            .read_u8(self.type_bytes_offset.saturating_add(self.index))
             .ok()?;
         let item = NodeReader::new(
             self.source.clone(),
@@ -1167,16 +1162,11 @@ impl<'a> Iterator for ArrayIter<'a> {
         let raw = reader
             .read_u32(
                 self.values_offset
-                    .checked_add(4usize.checked_mul(index).unwrap_or(usize::MAX))
-                    .unwrap_or(usize::MAX),
+                    .saturating_add(4usize.saturating_mul(index)),
             )
             .ok()?;
         let tag = reader
-            .read_u8(
-                self.type_bytes_offset
-                    .checked_add(index)
-                    .unwrap_or(usize::MAX),
-            )
+            .read_u8(self.type_bytes_offset.saturating_add(index))
             .ok()?;
         NodeReader::new(
             self.source,
@@ -1201,16 +1191,11 @@ impl<'a> DoubleEndedIterator for ArrayIter<'a> {
         let raw = reader
             .read_u32(
                 self.values_offset
-                    .checked_add(4usize.checked_mul(self.count).unwrap_or(usize::MAX))
-                    .unwrap_or(usize::MAX),
+                    .saturating_add(4usize.saturating_mul(self.count)),
             )
             .ok()?;
         let tag = reader
-            .read_u8(
-                self.type_bytes_offset
-                    .checked_add(self.count)
-                    .unwrap_or(usize::MAX),
-            )
+            .read_u8(self.type_bytes_offset.saturating_add(self.count))
             .ok()?;
         NodeReader::new(
             self.source.clone(),
@@ -1274,8 +1259,7 @@ impl<'a> Iterator for MapIter<'a> {
         let reader = Reader::new(self.source.clone(), self.endian);
         let entry = self
             .entries_offset
-            .checked_add(8usize.checked_mul(self.index).unwrap_or(usize::MAX))
-            .unwrap_or(usize::MAX);
+            .saturating_add(8usize.saturating_mul(self.index));
         let key_index = reader.read_u24(entry).ok()? as usize;
         let string_table = StringTable::new(Reader::new(self.source.clone(), self.endian));
         let s = string_table.get(self.hash_key_table_offset, key_index)?;
@@ -1320,8 +1304,7 @@ impl<'a> DoubleEndedIterator for MapIter<'a> {
         let reader = Reader::new(self.source.clone(), self.endian);
         let entry = self
             .entries_offset
-            .checked_add(8usize.checked_mul(self.count).unwrap_or(usize::MAX))
-            .unwrap_or(usize::MAX);
+            .saturating_add(8usize.saturating_mul(self.count));
         let key_index = reader.read_u24(entry).ok()? as usize;
         let string_table = StringTable::new(Reader::new(self.source.clone(), self.endian));
         let s = string_table.get(self.hash_key_table_offset, key_index)?;
@@ -1389,8 +1372,7 @@ impl<'a> Iterator for MapKeys<'a> {
         let reader = Reader::new(self.source.clone(), self.endian);
         let entry = self
             .entries_offset
-            .checked_add(8usize.checked_mul(self.index).unwrap_or(usize::MAX))
-            .unwrap_or(usize::MAX);
+            .saturating_add(8usize.saturating_mul(self.index));
         let key_index = reader.read_u24(entry).ok()? as usize;
         let string_table = StringTable::new(Reader::new(self.source.clone(), self.endian));
         let s = string_table.get(self.hash_key_table_offset, key_index)?;
@@ -1454,8 +1436,7 @@ impl<'a> Iterator for MapValues<'a> {
         let reader = Reader::new(self.source.clone(), self.endian);
         let entry = self
             .entries_offset
-            .checked_add(8usize.checked_mul(self.index).unwrap_or(usize::MAX))
-            .unwrap_or(usize::MAX);
+            .saturating_add(8usize.saturating_mul(self.index));
         let t3 = entry.checked_add(3)?;
         let t4 = entry.checked_add(4)?;
         let (tag, raw) = (reader.read_u8(t3).ok()?, reader.read_u32(t4).ok()?);
@@ -1531,15 +1512,10 @@ impl<'a> Iterator for HashMapIter<'a> {
         let reader = Reader::new(self.source.clone(), self.endian);
         let entry = self
             .entries_offset
-            .checked_add(8usize.checked_mul(self.index).unwrap_or(usize::MAX))
-            .unwrap_or(usize::MAX);
+            .saturating_add(8usize.saturating_mul(self.index));
         let hash = reader.read_u32(entry).ok()?;
         let tag = reader
-            .read_u8(
-                self.types_offset
-                    .checked_add(self.index)
-                    .unwrap_or(usize::MAX),
-            )
+            .read_u8(self.types_offset.saturating_add(self.index))
             .ok()?;
         let raw = reader.read_u32(entry.checked_add(4)?).ok()?;
         let value = NodeReader::new(
@@ -1573,15 +1549,10 @@ impl<'a> DoubleEndedIterator for HashMapIter<'a> {
         let reader = Reader::new(self.source.clone(), self.endian);
         let entry = self
             .entries_offset
-            .checked_add(8usize.checked_mul(self.count).unwrap_or(usize::MAX))
-            .unwrap_or(usize::MAX);
+            .saturating_add(8usize.saturating_mul(self.count));
         let hash = reader.read_u32(entry).ok()?;
         let tag = reader
-            .read_u8(
-                self.types_offset
-                    .checked_add(self.count)
-                    .unwrap_or(usize::MAX),
-            )
+            .read_u8(self.types_offset.saturating_add(self.count))
             .ok()?;
         let raw = reader.read_u32(entry.checked_add(4)?).ok()?;
         let value = NodeReader::new(
@@ -1648,16 +1619,11 @@ impl<'a> Iterator for ValueHashMapIter<'a> {
         let reader = Reader::new(self.source.clone(), self.endian);
         let entry = self
             .entries_offset
-            .checked_add(12usize.checked_mul(self.index).unwrap_or(usize::MAX))
-            .unwrap_or(usize::MAX);
+            .saturating_add(12usize.saturating_mul(self.index));
         let hash = reader.read_u32(entry.checked_add(4)?).ok()?;
         let unknown = reader.read_u32(entry.checked_add(8)?).ok()?;
         let tag = reader
-            .read_u8(
-                self.types_offset
-                    .checked_add(self.index)
-                    .unwrap_or(usize::MAX),
-            )
+            .read_u8(self.types_offset.saturating_add(self.index))
             .ok()?;
         let raw = reader.read_u32(entry).ok()?;
         let value = NodeReader::new(
@@ -1691,16 +1657,11 @@ impl<'a> DoubleEndedIterator for ValueHashMapIter<'a> {
         let reader = Reader::new(self.source.clone(), self.endian);
         let entry = self
             .entries_offset
-            .checked_add(12usize.checked_mul(self.count).unwrap_or(usize::MAX))
-            .unwrap_or(usize::MAX);
+            .saturating_add(12usize.saturating_mul(self.count));
         let hash = reader.read_u32(entry.checked_add(4)?).ok()?;
         let unknown = reader.read_u32(entry.checked_add(8)?).ok()?;
         let tag = reader
-            .read_u8(
-                self.types_offset
-                    .checked_add(self.count)
-                    .unwrap_or(usize::MAX),
-            )
+            .read_u8(self.types_offset.saturating_add(self.count))
             .ok()?;
         let raw = reader.read_u32(entry).ok()?;
         let value = NodeReader::new(
@@ -1740,7 +1701,7 @@ impl<'a> StringTable<'a> {
     fn get(&self, table_start: usize, index: usize) -> Option<StringEntry> {
         let off_offset = table_start
             .checked_add(4)
-            .and_then(|v| v.checked_add(4usize.checked_mul(index).unwrap_or(usize::MAX)))?;
+            .and_then(|v| v.checked_add(4usize.saturating_mul(index)))?;
         let next_offset = off_offset.checked_add(4)?;
         let bytes = self.reader.bytes();
         let offset = self.reader.read_u32(off_offset).ok()? as usize;
@@ -1995,6 +1956,7 @@ impl<'a> NodeReader<'a> {
             .depth
             .checked_sub(1)
             .ok_or_else(|| Error::InvalidData("BYML nesting too deep"))?;
+        #[allow(clippy::chunks_exact_to_as_chunks)]
         for (&tag, raw_bytes) in types.iter().zip(values.chunks_exact(4)) {
             let raw_bytes: [u8; 4] = raw_bytes
                 .try_into()
@@ -2311,7 +2273,7 @@ impl<'a> Byml<'a> {
         // Offsets array: count+1 u32 entries at table_start + 4 .. table_start + 4 + 4*(count+1)
         let offsets_end = table_start
             .checked_add(4)
-            .and_then(|v| v.checked_add(4usize.checked_mul(count + 1).unwrap_or(usize::MAX)))
+            .and_then(|v| v.checked_add(4usize.saturating_mul(count + 1)))
             .ok_or_else(|| Error::InsufficientData(table_start, data_len))?;
         let slice_len = offsets_end.saturating_sub(table_start);
         reader.slice(
@@ -2325,7 +2287,7 @@ impl<'a> Byml<'a> {
         for i in 0..count {
             let off_offset = table_start
                 .checked_add(4)
-                .and_then(|v| v.checked_add(4usize.checked_mul(i).unwrap_or(usize::MAX)))
+                .and_then(|v| v.checked_add(4usize.saturating_mul(i)))
                 .ok_or_else(|| Error::InsufficientData(table_start, data_len))?;
             let next_off_offset = off_offset
                 .checked_add(4)
@@ -2333,10 +2295,10 @@ impl<'a> Byml<'a> {
             let offset = reader.read_u32(off_offset)? as usize;
             let next = reader.read_u32(next_off_offset)? as usize;
             // Monotonic non-decreasing offsets.
-            if let Some(prev) = prev_offset {
-                if (offset as u32) < prev {
-                    return Err(Error::InvalidData("String table offsets not monotonic"));
-                }
+            if let Some(prev) = prev_offset
+                && (offset as u32) < prev
+            {
+                return Err(Error::InvalidData("String table offsets not monotonic"));
             }
             prev_offset = Some(offset as u32);
             let len = next
@@ -2355,11 +2317,11 @@ impl<'a> Byml<'a> {
             // Require a NUL terminator within [abs_offset, abs_offset + len).
             let mut found_nul = false;
             for j in 0..len {
-                let joff = abs_offset.checked_add(j).unwrap_or(usize::MAX);
+                let joff = abs_offset.saturating_add(j);
                 if bytes.get(joff) == Some(&0) {
                     found_nul = true;
                     // Content before NUL must be valid UTF-8.
-                    let end = abs_offset.checked_add(j).unwrap_or(usize::MAX);
+                    let end = abs_offset.saturating_add(j);
                     core::str::from_utf8(
                         bytes
                             .get(abs_offset..end)

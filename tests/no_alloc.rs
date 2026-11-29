@@ -117,10 +117,10 @@ fn byml_parse_lookup_and_traversal_allocate_nothing() {
     reset_allocations();
     let root = roead::byml::borrow::Byml::from_binary(data.as_slice()).unwrap();
     traverse_byml(&root);
-    if let roead::byml::borrow::Byml::Map(map) = &root {
-        if let Some((key, _)) = map.iter().next() {
-            assert!(map.get(key.as_str().unwrap()).is_some());
-        }
+    if let roead::byml::borrow::Byml::Map(map) = &root
+        && let Some((key, _)) = map.iter().next()
+    {
+        assert!(map.get(key.as_str().unwrap()).is_some());
     }
     assert_eq!(allocation_count(), 0);
 }

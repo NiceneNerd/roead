@@ -100,13 +100,14 @@ fn decode(src: &[u8], dst: &mut [u8]) -> Result<()> {
         input += 1;
         // An all-literal group is a single eight byte copy, which is the
         // common case for incompressible data.
-        if group == u8::MAX && out + 8 <= end {
-            if let Some(literals) = data.get(input..input + 8) {
-                dst[out..out + 8].copy_from_slice(literals);
-                input += 8;
-                out += 8;
-                continue;
-            }
+        if group == u8::MAX
+            && out + 8 <= end
+            && let Some(literals) = data.get(input..input + 8)
+        {
+            dst[out..out + 8].copy_from_slice(literals);
+            input += 8;
+            out += 8;
+            continue;
         }
         let mut mask = 0x80;
         while mask != 0 && out < end {
@@ -706,12 +707,8 @@ mod tests {
 
     static FILES: &[(&str, [u8; 4], usize)] = &[
         ("ActorInfo.product.sbyml", [b'Y', b'B', 0x02, 0x0], 1963604),
-        ("Demo344_1.sbeventpack", [b'S', b'A', b'R', b'C'], 2847908),
-        (
-            "ResourceSizeTable.product.srsizetable",
-            [b'R', b'S', b'T', b'B'],
-            526804,
-        ),
+        ("Demo344_1.sbeventpack", *b"SARC", 2847908),
+        ("ResourceSizeTable.product.srsizetable", *b"RSTB", 526804),
         ("0-0.shknm2", [0x57, 0xE0, 0xE0, 0x57], 17584),
     ];
 

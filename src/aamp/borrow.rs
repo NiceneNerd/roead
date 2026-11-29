@@ -1096,10 +1096,9 @@ impl<'a> ParameterObject<'a> {
             let prec = self.params_offset.checked_add(i.checked_mul(8)?)?;
             if let Ok((pname, param)) =
                 Parameter::read_parameter(&self.reader, self.source.clone(), prec)
+                && pname == query
             {
-                if pname == query {
-                    last = Some(param);
-                }
+                last = Some(param);
             }
         }
         last
